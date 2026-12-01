@@ -296,6 +296,26 @@ Incus VM with sshd and a random root password, the wizard via `go test -tags e2e
 skips done steps, locks down, connects and signs in; run 3 → `auth`; then limits, unprivileged id map, ACL (allowed:
 npm, Cursor, Bun, GitHub; blocked: example.com, 1.1.1.1, deb.debian.org, plain http), `sshd -T`, the tunnel user.
 
+### Editions and the private-browser profile (ADR 0003)
+
+An `edition.json` from the [configurator](https://buildytech.github.io/configurator/) sets a server up in one step:
+
+```sh
+vibechat-server edition check edition.json   # fail-closed: RU contour = Pi + RU providers + data in RU; SaaS profiles refused
+vibechat-server edition apply edition.json   # writes contour.json; then set the provider keys it names and restart
+```
+
+SaaS editions (`saas-ru`, `saas-eu`) run many single-user servers as cells of
+[buildytech/control-plane](https://github.com/buildytech/control-plane). The `private-browser` profile serves one user
+in a browser without the desktop app, behind your TLS reverse proxy:
+
+```sh
+vibechat-server serve --allowed-host studio.example.com --browser-login
+```
+
+`--allowed-host` accepts that domain besides loopback; `--browser-login` adds `/auth/login`, a form that takes the host
+token (`vibechat-server token new`, at most 5 tries a minute) and opens the usual session cookie. Both are off by default.
+
 ## Installers
 
 `bash scripts/package.sh` (after `scripts/build-shell.sh`) builds the unsigned installer of the current OS into

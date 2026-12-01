@@ -295,3 +295,68 @@ func TestSignInMovesOnToASameOriginPath(t *testing.T) {
 		t.Fatalf("session with next: %d %s", res.StatusCode, page)
 	}
 }
+
+func TestAllowedHost(t *testing.T) {
+	hosts := []string{"studio.example.com"}
+	for h, want := range map[string]bool{"127.0.0.1:8080": true, "studio.example.com": true, "STUDIO.example.com:443": true, "evil.example.com": false, "example.com": false} {
+		if AllowedHost(h, hosts) != want {
+			t.Errorf("%s: want %v", h, want)
+		}
+	}
+	if AllowedHost("studio.example.com", nil) {
+		t.Error("no hosts configured: only loopback")
+	}
+}
+
+func TestLoginHandler(t *testing.T) {
+	a := NewTokenAuth("secret-token")
+	h := a.LoginHandler([]string{"studio.example.com"})
+	post := func(tok, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "http://studio.example.com/auth/login", strings.NewReader("token="+tok))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := post("wrong", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: %d", w.Code)
+	}
+	if w := post("secret-token", "https://evil.example.com"); w.Code != http.StatusForbidden {
+		t.Fatalf("cross-site: %d", w.Code)
+	}
+	r0 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8093/auth/login", strings.NewReader("token=wrong"))
+	r0.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r0.Header.Set("Origin", "https://studio.example.com") // behind a proxy that passes a loopback Host on
+	w0 := httptest.NewRecorder()
+	h.ServeHTTP(w0, r0)
+	if w0.Code != http.StatusUnauthorized {
+		t.Fatalf("own domain behind a proxy: %d", w0.Code)
+	}
+	w := post("secret-token", "https://studio.example.com")
+	if w.Code != http.StatusOK {
+		t.Fatalf("good token: %d", w.Code)
+	}
+	var c *http.Cookie
+	for _, k := range w.Result().Cookies() {
+		if k.Name == SessionCookie {
+			c = k
+		}
+	}
+	if c == nil || !c.HttpOnly {
+		t.Fatal("no session cookie")
+	}
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
+	r.AddCookie(c)
+	if _, err := a.Authenticate(r); err != nil {
+		t.Fatal("session not accepted:", err)
+	}
+	for i := 0; i < 5; i++ {
+		post("wrong", "")
+	}
+	if w := post("secret-token", ""); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("rate limit: %d", w.Code)
+	}
+}

@@ -88,14 +88,51 @@ func checkSeamAuth(s host.Seam) error {
 // apiHandler is the server's front door: the session exchange, the seam and the Studio bundle, all behind the host
 // token (hello and the session exchange are public), on loopback Host names only.
 func apiHandler(s host.Seam, seam http.Handler, ta *auth.TokenAuth, studio http.Handler) http.Handler {
+	return apiHandlerOpts(s, seam, ta, studio, browserOpts{})
+}
+
+// browserOpts is the private-browser profile (ADR 0003): the owner's domain(s) behind their TLS reverse proxy and the
+// token sign-in form. Both off by default: the desktop app reaches the server through its SSH tunnel only.
+type browserOpts struct {
+	Hosts []string
+	Login bool
+}
+
+func apiHandlerOpts(s host.Seam, seam http.Handler, ta *auth.TokenAuth, studio http.Handler, o browserOpts) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(s.Auth.SessionPath, ta.SessionHandler())
+	if o.Login {
+		mux.Handle(auth.LoginPath, ta.LoginHandler(o.Hosts))
+	}
 	mux.Handle("/", host.Middleware(s.Prefix, seam)(studio))
 	hello := s.Prefix + "/host/hello"
 	public := func(r *http.Request) bool {
-		return (r.URL.Path == hello && r.Method == http.MethodGet) || r.URL.Path == s.Auth.SessionPath
+		return (r.URL.Path == hello && r.Method == http.MethodGet) || r.URL.Path == s.Auth.SessionPath || (o.Login && r.URL.Path == auth.LoginPath)
 	}
-	return auth.Middleware(ta, s.Prefix, public, mux)
+	inner := auth.MiddlewareHosts(ta, s.Prefix, public, o.Hosts, mux)
+	if !o.Login {
+		return inner
+	}
+	// A browser without a session goes to the sign-in form instead of a plain 401.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/" && auth.AllowedHost(r.Host, o.Hosts) {
+			if _, err := ta.Authenticate(r); err != nil {
+				http.Redirect(w, r, auth.LoginPath, http.StatusSeeOther)
+				return
+			}
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
+
+func splitHosts(v string) []string {
+	var out []string
+	for _, h := range strings.Split(v, ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func serve(p paths, args []string, stderr io.Writer) int {
@@ -103,6 +140,8 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	listen := fs.String("listen", envOr("VIBECHAT_LISTEN", defaultListen), "API + Studio address (loopback only)")
 	previewListen := fs.String("preview-listen", envOr("VIBECHAT_PREVIEW_LISTEN", defaultPreviewListen), "preview gateway address (loopback only)")
+	allowedHosts := fs.String("allowed-host", os.Getenv("VIBECHAT_ALLOWED_HOSTS"), "private-browser: comma-separated domain(s) served by your TLS reverse proxy")
+	browserLogin := fs.Bool("browser-login", os.Getenv("VIBECHAT_BROWSER_LOGIN") == "1", "private-browser: sign in with the host token in a browser form (/auth/login)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -183,7 +222,11 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		return fail(err)
 	}
 	// No WriteTimeout: the event stream (SSE) and a long agent run stay open; idle keep-alives close.
-	api := &http.Server{Handler: apiHandler(seam, h, ta, webapp.Handler(assets.Frontend())), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	bo := browserOpts{Hosts: splitHosts(*allowedHosts), Login: *browserLogin}
+	if bo.Login || len(bo.Hosts) > 0 {
+		log.Printf("private-browser: hosts %v, browser sign-in %v", bo.Hosts, bo.Login)
+	}
+	api := &http.Server{Handler: apiHandlerOpts(seam, h, ta, webapp.Handler(assets.Frontend()), bo), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	pv := &http.Server{Handler: gw.Gateway(), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 2)
 	go func() { errc <- api.Serve(apiLn) }()

@@ -9,6 +9,7 @@
 //	vibechat-server set-key      read the Cursor API key from stdin into the server's key file
 //	vibechat-server forget-key   remove it
 //	vibechat-server doctor       check this machine: bridge + SDK sandbox preflight, Landlock, user namespaces, tools
+//	vibechat-server edition check|apply <edition.json>  check an edition (ADR 0003) and write its contour.json
 //	vibechat-server egress-domains  the provider hosts the RU contour (Pi) may reach, one per line (contour.json)
 //	vibechat-server update       install the newest official release if it is newer (vibechat-update.timer, root)
 //	vibechat-server ensure-go    install the pinned Go toolchain for Go templ projects (root; the wizard, update)
@@ -96,6 +97,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case "doctor":
 		return doctor(p, defaultListen, stdout)
+	case "edition":
+		return editionCmd(p, args, stdout, stderr)
 	case "egress-domains":
 		return egressDomains(p, stdout, stderr)
 	case "update":

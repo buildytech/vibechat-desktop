@@ -263,9 +263,32 @@ func LoopbackHost(hostport string) bool {
 // Middleware guards next: a loopback Host always, then a principal unless public(r). JSON errors under apiPrefix,
 // plain text elsewhere. The ResponseWriter is passed on untouched, so SSE keeps http.Flusher.
 func Middleware(a Authenticator, apiPrefix string, public func(*http.Request) bool, next http.Handler) http.Handler {
+	return MiddlewareHosts(a, apiPrefix, public, nil, next)
+}
+
+// AllowedHost reports whether hostport is a loopback literal or one of the named hosts (any port). The named hosts are
+// the private-browser profile's own domain, served by the owner's TLS reverse proxy (ADR 0003).
+func AllowedHost(hostport string, hosts []string) bool {
+	if LoopbackHost(hostport) {
+		return true
+	}
+	h := hostport
+	if hh, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hh
+	}
+	for _, a := range hosts {
+		if a != "" && strings.EqualFold(h, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// MiddlewareHosts is Middleware that also accepts the named Host values besides loopback literals.
+func MiddlewareHosts(a Authenticator, apiPrefix string, public func(*http.Request) bool, hosts []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		api := r.URL.Path == apiPrefix || strings.HasPrefix(r.URL.Path, apiPrefix+"/")
-		if !LoopbackHost(r.Host) {
+		if !AllowedHost(r.Host, hosts) {
 			deny(w, api, http.StatusMisdirectedRequest, "this server answers only on 127.0.0.1 (through the VibeChat app's tunnel)")
 			return
 		}
@@ -293,4 +316,75 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("content-type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// LoginPath is the browser sign-in of the private-browser profile: a form that takes the host token once and opens a
+// window session (no desktop app in between). Off unless the server enables it.
+const LoginPath = "/auth/login"
+
+const loginHTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VibeChat: sign in</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem}input,button{font:inherit;padding:.5rem .7rem;width:100%;box-sizing:border-box;margin:.4rem 0}</style></head>
+<body><h1>Sign in</h1><p>Paste the host token of this server (shown once by <code>vibechat-server token new</code>).</p>
+<form method="post" action="/auth/login"><input name="token" type="password" autocomplete="current-password" required autofocus><button>Sign in</button></form>{{msg}}</body></html>`
+
+// LoginHandler serves LoginPath: GET shows the form, POST checks the token (constant time, at most 5 tries a minute
+// for the whole server) and sets the session cookie like a redeemed ticket. hosts are the server's own domains.
+func (a *TokenAuth) LoginHandler(hosts []string) http.Handler {
+	var mu sync.Mutex
+	var window time.Time
+	tries := 0
+	page := func(w http.ResponseWriter, code int, msg string) {
+		w.Header().Set("cache-control", "no-store")
+		w.Header().Set("content-type", "text/html; charset=utf-8")
+		w.Header().Set("x-frame-options", "DENY")
+		w.WriteHeader(code)
+		extra := ""
+		if msg != "" {
+			extra = "<p><strong>" + html.EscapeString(msg) + "</strong></p>"
+		}
+		_, _ = w.Write([]byte(strings.Replace(loginHTML, "{{msg}}", extra, 1)))
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			page(w, http.StatusOK, "")
+			return
+		case http.MethodPost:
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "GET or POST")
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" {
+			// same origin: the Host of this request, or one of the server's own domains (behind a TLS proxy that
+			// passes a loopback Host on)
+			if u, err := url.Parse(o); err != nil || !(strings.EqualFold(u.Host, r.Host) || (u.Hostname() != "" && AllowedHost(u.Hostname(), hosts) && !LoopbackHost(u.Hostname()))) {
+				writeError(w, http.StatusForbidden, "cross-site sign-in refused")
+				return
+			}
+		}
+		mu.Lock()
+		now := a.now()
+		if now.Sub(window) > time.Minute {
+			window, tries = now, 0
+		}
+		tries++
+		over := tries > 5
+		mu.Unlock()
+		if over {
+			page(w, http.StatusTooManyRequests, "Too many attempts: wait a minute.")
+			return
+		}
+		_ = r.ParseForm()
+		sum := sha256.Sum256([]byte(strings.TrimSpace(r.PostForm.Get("token"))))
+		if subtle.ConstantTimeCompare(sum[:], a.hash) != 1 {
+			page(w, http.StatusUnauthorized, "Wrong token.")
+			return
+		}
+		s := randomID()
+		a.mu.Lock()
+		a.sessions[s] = now.Add(SessionTTL)
+		a.mu.Unlock()
+		http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: s, Path: "/", HttpOnly: true, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", SameSite: http.SameSiteStrictMode})
+		WriteSignedInPage(w, "/")
+	})
 }
