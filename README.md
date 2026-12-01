@@ -325,6 +325,13 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 `server-debian` and `provision-debian` (Debian 13 Incus VMs: install, connection e2e, the setup wizard) and
 `release` (tags only).
 
+## Design documents
+
+- [ADR 0001](docs/adr/0001-import-adapters-and-go-runner.md): import adapters and the Go templ runner.
+- [ADR 0002](docs/adr/0002-coding-agent-adapters.md): coding-agent adapters, the contour (Cursor SDK or Pi).
+- [ADR 0003](docs/adr/0003-editions.md): editions and profiles, the cloud (cell) mode, `edition.json` (proposed shape, not implemented yet).
+- [Pilot SLO targets](docs/slo.md).
+
 ## License
 
 Apache-2.0, see `LICENSE`.
