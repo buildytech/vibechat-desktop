@@ -136,6 +136,9 @@ func (r *Runner) stateRoot() string { return filepath.Join(r.o.DataDir, "bridge-
 // SandboxError is nil when the agent may run (bridge + helper + preflight ok); the agent never runs otherwise.
 func (r *Runner) SandboxError() error { return r.sandbox }
 
+// BridgeError is why no cursor-sdk-bridge was found next to the server (nil when there is one).
+func (r *Runner) BridgeError() error { return r.o.Located }
+
 // Unsandboxed reports that agents run without the SDK sandbox (Windows, or the bridge refused it once).
 func (r *Runner) Unsandboxed() bool { return !r.sandboxed() }
 

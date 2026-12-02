@@ -2,6 +2,7 @@ package codingagent
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -69,5 +70,77 @@ func TestEventWire(t *testing.T) {
 		if string(raw) != c.want {
 			t.Errorf("%T:\n got %s\nwant %s", c.e, raw, c.want)
 		}
+	}
+}
+
+func TestRegistrySettingsAreValidatedPersistedAndRestored(t *testing.T) {
+	mk := func() *Registry {
+		r, err := NewRegistry("", stub{rt: RuntimeCursorSDK}, stub{rt: RuntimePi})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := mk()
+	if s := r.Settings(); len(s.Enabled) != 2 || s.Default != RuntimeCursorSDK || len(s.HiddenModels) != 0 {
+		t.Fatalf("%+v", s)
+	}
+	for name, s := range map[string]Settings{
+		"none":        {Default: RuntimePi},
+		"default off": {Enabled: []string{RuntimeCursorSDK}, Default: RuntimePi},
+		"unknown":     {Enabled: []string{"gpt"}, Default: "gpt"},
+	} {
+		if err := r.Configure(s); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	if err := r.Configure(Settings{Enabled: []string{RuntimePi}, Default: RuntimePi, HiddenModels: []string{"a/b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.Default() != RuntimePi || r.Enabled(RuntimeCursorSDK) || !r.Enabled(RuntimePi) || !r.Hidden("a/b") || r.Hidden("a/c") {
+		t.Fatalf("%+v", r.Settings())
+	}
+	file := t.TempDir() + "/state/agents.json"
+	if _, ok, err := LoadSettings(file); ok || err != nil {
+		t.Fatalf("missing file: %v %v", ok, err)
+	}
+	if err := SaveSettings(file, r.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	st, ok, err := LoadSettings(file)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	fresh := mk()
+	fresh.Restore(st)
+	if fresh.Default() != RuntimePi || fresh.Enabled(RuntimeCursorSDK) || !fresh.Hidden("a/b") {
+		t.Fatalf("%+v", fresh.Settings())
+	}
+	// an edition that no longer has Pi: the stored choice is dropped, the registry keeps what it has
+	only, _ := NewRegistry("", stub{rt: RuntimeCursorSDK})
+	only.Restore(st)
+	if only.Default() != RuntimeCursorSDK || !only.Enabled(RuntimeCursorSDK) {
+		t.Fatalf("%+v", only.Settings())
+	}
+}
+
+type readyStub struct {
+	stub
+	err error
+	key bool
+}
+
+func (r readyStub) Ready() error        { return r.err }
+func (r readyStub) HasCredential() bool { return r.key }
+
+func TestStatusOfFallsBackToReadyAndCredential(t *testing.T) {
+	if s, _ := StatusOf(readyStub{key: true}); s != StatusReady {
+		t.Fatal(s)
+	}
+	if s, _ := StatusOf(readyStub{}); s != StatusNoKey {
+		t.Fatal(s)
+	}
+	if s, d := StatusOf(readyStub{err: errors.New("jail"), key: true}); s != StatusUnavailable || d != "jail" {
+		t.Fatal(s, d)
 	}
 }

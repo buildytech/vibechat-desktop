@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 )
 
 // Runtime ids (also the "runtime" of the seam: sessions, credentials slots, agent capabilities).
@@ -188,6 +189,36 @@ type Adapter interface {
 	Close()
 }
 
+// Agent statuses of Reporter.Status (the seam's /me/agents).
+const (
+	StatusReady              = "ready"
+	StatusNoKey              = "no_key"               // the runtime's own credential is not stored yet
+	StatusMissingBridge      = "missing_bridge"       // cursor-sdk-bridge is not next to the server binary
+	StatusSandboxUnavailable = "sandbox_unavailable"  // the bridge is there, its sandbox cannot start (fail closed)
+	StatusProviderKeyMissing = "provider_key_missing" // no provider key in the server environment (Pi)
+	StatusUnavailable        = "unavailable"          // anything else that keeps the agent off
+)
+
+// Reporter is implemented by adapters that can say in one word why they cannot run; Status returns one of the
+// Status* values and a log-safe sentence (never a secret).
+type Reporter interface {
+	Status() (status, detail string)
+}
+
+// StatusOf is the adapter's status: its own when it reports one, else derived from Ready and HasCredential.
+func StatusOf(a Adapter) (string, string) {
+	if r, ok := a.(Reporter); ok {
+		return r.Status()
+	}
+	if err := a.Ready(); err != nil {
+		return StatusUnavailable, err.Error()
+	}
+	if !a.HasCredential() {
+		return StatusNoKey, ""
+	}
+	return StatusReady, ""
+}
+
 // Session is the runtime's side of one chat.
 type Session interface {
 	// Handle is what the host stores to resume the chat (store.Session.AgentID).
@@ -208,12 +239,16 @@ type Run interface {
 // Registry holds the adapters of one server, by runtime.
 type Registry struct {
 	byRuntime map[string]Adapter
-	def       string
+
+	mu      sync.RWMutex
+	def     string
+	enabled map[string]bool
+	hidden  map[string]bool
 }
 
 // NewRegistry registers adapters; def is the runtime of new chats ("" = the first adapter's, cursor-sdk preferred).
 func NewRegistry(def string, adapters ...Adapter) (*Registry, error) {
-	r := &Registry{byRuntime: map[string]Adapter{}}
+	r := &Registry{byRuntime: map[string]Adapter{}, enabled: map[string]bool{}, hidden: map[string]bool{}}
 	for _, a := range adapters {
 		if a == nil {
 			continue
@@ -222,6 +257,9 @@ func NewRegistry(def string, adapters ...Adapter) (*Registry, error) {
 			return nil, fmt.Errorf("runtime %q registered twice", a.Runtime())
 		}
 		r.byRuntime[a.Runtime()] = a
+	}
+	for id := range r.byRuntime {
+		r.enabled[id] = true
 	}
 	switch {
 	case def != "":
@@ -252,6 +290,8 @@ func (r *Registry) Default() string {
 	if r == nil {
 		return RuntimeCursorSDK
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return r.def
 }
 

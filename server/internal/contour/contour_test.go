@@ -95,6 +95,20 @@ func TestBuildResolvesModelsAndFailsClosedWhenSomethingIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if ms, _ := ad.Models(nil); len(ms) != 0 {
+		t.Fatalf("a provider without a key must offer no model: %+v", ms)
+	}
+	withKey := noKey
+	withKey.Getenv = func(n string) string {
+		if n == EnvYandexKey {
+			return "k"
+		}
+		return ""
+	}
+	ad, err = Build(c, withKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ms, _ := ad.Models(nil)
 	if len(ms) != 2 || ms[0].ID != "yandex/yagpt" || ms[0].Label != "YandexGPT" || ms[1].Label != "alice" {
 		t.Fatalf("%+v", ms)
@@ -157,5 +171,44 @@ func TestLoadReadsTheFile(t *testing.T) {
 	}
 	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), p) {
 		t.Fatalf("the error must name the file: %v", err)
+	}
+}
+
+func TestRuntimesListAllowsBothAndTheDefaultIsOneOfThem(t *testing.T) {
+	both := strings.Replace(cloudruDoc, `"contour":"ru","runtime":"pi",`, `"contour":"eu","runtime":"cursor-sdk","runtimes":["cursor-sdk","pi"],`, 1)
+	c, err := Parse([]byte(both), "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.RuntimeID() != "cursor-sdk" || !c.Allows("pi") || !c.Allows("cursor-sdk") || !c.UsesPi() {
+		t.Fatalf("%v", c.Allowed())
+	}
+	if got := strings.Join(c.Allowed(), ","); got != "cursor-sdk,pi" {
+		t.Fatal(got)
+	}
+	piOnly, err := Parse([]byte(strings.Replace(both, `"runtimes":["cursor-sdk","pi"]`, `"runtimes":["pi"]`, 1)), "t")
+	if err == nil {
+		t.Fatalf("the default cursor-sdk is not in runtimes: %+v", piOnly)
+	}
+	// no explicit default: the first of runtimes
+	c, err = Parse([]byte(strings.Replace(both, `"runtime":"cursor-sdk",`, ``, 1)), "t")
+	if err != nil || c.RuntimeID() != "cursor-sdk" {
+		t.Fatalf("%v %v", c.RuntimeID(), err)
+	}
+	// Cursor only: no provider block, and Pi is not allowed
+	cursorOnly := `{"contour":"eu","runtimes":["cursor-sdk"]}`
+	c, err = Parse([]byte(cursorOnly), "t")
+	if err != nil || c.Allows("pi") || c.UsesPi() {
+		t.Fatalf("%v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(both, `"runtimes":["cursor-sdk","pi"]`, `"runtimes":["cursor-sdk","pi","pi"]`, 1)), "t"); err == nil {
+		t.Fatal("a runtime listed twice")
+	}
+	if _, err := Parse([]byte(`{"runtimes":["gpt"]}`), "t"); err == nil {
+		t.Fatal("an unknown runtime")
+	}
+	// without "runtimes" nothing changes: a Cursor contour still takes no provider
+	if _, err := Parse([]byte(strings.Replace(both, `"runtimes":["cursor-sdk","pi"],`, ``, 1)), "t"); err == nil {
+		t.Fatal("cursor-sdk with a provider block and no runtimes must stay refused")
 	}
 }

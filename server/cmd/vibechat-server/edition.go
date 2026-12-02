@@ -153,7 +153,8 @@ func contourOf(e edition) ([]byte, error) {
 		Body    json.RawMessage   `json:"body,omitempty"`
 		Models  []model           `json:"models"`
 	}
-	out := map[string]any{"contour": e.Contour, "runtime": e.Runtimes[0]}
+	// All the runtimes the edition allows (the owner enables them in Settings > Agents) and the first as the default.
+	out := map[string]any{"contour": e.Contour, "runtime": e.Runtimes[0], "runtimes": e.Runtimes}
 	if len(e.Providers) > 0 {
 		var bs []block
 		for _, p := range e.Providers {

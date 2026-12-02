@@ -49,30 +49,53 @@ func (h *Host) agentCapabilities(w http.ResponseWriter, r *http.Request, prm Par
 	if _, ok := h.project(w, prm["id"]); !ok {
 		return
 	}
-	// The menu is the runtime's own model list. Without a credential or a reachable runtime only its default model is
-	// offered (the run then reports what is wrong).
+	// The menu is the runtime's own model list, minus what the owner hid. Without a credential or a reachable runtime
+	// only its default model is offered (the run then reports what is wrong).
 	ad := h.adapter(h.opts.Agents.Default())
 	caps := codingagent.LegacyCapabilities
 	models := []codingagent.Model{codingagent.LegacyDefaultModel}
 	if ad != nil {
 		caps = ad.Capabilities()
-		models = []codingagent.Model{ad.DefaultModel()}
-		if ad.HasCredential() && ad.Ready() == nil {
-			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-			list, err := ad.Models(ctx)
-			cancel()
-			if err == nil && len(list) > 0 {
-				models = list
-			} else if err != nil {
-				h.logf("model list: %v", err)
-			}
-		}
+		models = h.menu(r.Context(), ad)
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{
 		"runtime": caps.Runtime, "runtimeLabel": caps.Label, "streaming": caps.Streaming, "tools": caps.Tools, "pty": caps.PTY, "snapshots": caps.Snapshots,
 		"cost_usage": caps.CostUsage, "evidence_pack": caps.EvidencePack, "subagents": caps.Subagents, "models": models,
 		"ui": map[string]bool{"showThinking": caps.ShowThinking, "showToolTrace": caps.ShowToolTrace},
 	})
+}
+
+// menu is what the chat's model picker lists for an adapter: the models that can run now (Pi: the providers whose
+// key is set; Cursor: the key's own model list, Auto when it cannot be had), without the models the owner hid.
+func (h *Host) menu(ctx context.Context, ad codingagent.Adapter) []codingagent.Model {
+	models := []codingagent.Model{ad.DefaultModel()}
+	ownKeys := ad.Capabilities().ModelSource == codingagent.ModelSourceOwnKeys
+	if ownKeys || (ad.HasCredential() && ad.Ready() == nil) {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		list, err := ad.Models(ctx)
+		cancel()
+		switch {
+		case err != nil:
+			h.logf("model list: %v", err)
+		case len(list) > 0 || ownKeys:
+			models = list
+		}
+	}
+	return h.visible(models)
+}
+
+// visible drops the models the owner hid in Settings; a list that would end up empty is kept whole.
+func (h *Host) visible(models []codingagent.Model) []codingagent.Model {
+	out := make([]codingagent.Model, 0, len(models))
+	for _, m := range models {
+		if !h.opts.Agents.Hidden(m.ID) {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		return models
+	}
+	return out
 }
 
 // adapter is the adapter of a runtime (nil when this server has none).
@@ -234,6 +257,10 @@ func (h *Host) prompt(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	ad := h.adapterOf(s)
+	if ad != nil && !h.opts.Agents.Enabled(ad.Runtime()) {
+		WriteError(w, http.StatusConflict, "The "+ad.Capabilities().Label+" agent is turned off in Settings. Turn it on in Settings > Agents, or start a new chat with the default agent.")
+		return
+	}
 	var checkModel func(string) string
 	if ad != nil {
 		checkModel = ad.CheckModel

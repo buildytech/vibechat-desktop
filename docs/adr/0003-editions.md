@@ -241,3 +241,19 @@ Each phase ends with something that runs; no phase changes the behavior of `priv
   https://forum.cursor.com/t/api-sdk-terms-of-use-question/159741
 - OpenRouter Terms of Service: https://openrouter.ai/terms
 - RFC 7591, OAuth 2.0 Dynamic Client Registration Protocol: https://www.rfc-editor.org/rfc/rfc7591
+
+## Addendum: Settings > Agents (BUI-12)
+
+The edition's `runtimes` list is what a server may run; the owner decides in **Settings > Agents** which of them are on
+and which one new chats use. The server stores all of `runtimes` in `contour.json` (additive key `runtimes`; `runtime`
+stays as the default until the owner picks another) and the owner's choice in `<data>/agents.json` (no secrets).
+
+- A runtime the edition does not list has no adapter: a Pi-only server starts no Cursor adapter and no bridge, and has
+  no Cursor key slot.
+- `GET` and `PUT /runtime/v1/me/agents` (additive seam routes) list the allowed agents with `enabled`, a `status`
+  (`ready`, `no_key`, `missing_bridge`, `sandbox_unavailable`, `provider_key_missing`, `unavailable`), the credential
+  slot (state only) and the models that can run now; `PUT` takes `enabled`, `default`, `hiddenModels`.
+- Models in the chat: Pi lists only the providers whose key is set in the server environment; Cursor lists the key's
+  own model list from the SDK (`ListModels`, the account's subscription; Auto only when it cannot be had). The owner can
+  hide models in Settings. The chat has no agent picker, only a badge of the current agent.
+- Existing chats keep their runtime; a chat of an agent that is turned off is refused with a clear message and kept.

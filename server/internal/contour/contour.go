@@ -33,8 +33,12 @@ const (
 type Config struct {
 	// Contour is a label for logs and doctor ("ru", "eu", "us").
 	Contour string `json:"contour,omitempty"`
-	// Runtime serves new chats: "cursor-sdk" (default) or "pi". Existing chats keep the runtime they started with.
-	Runtime  string          `json:"runtime,omitempty"`
+	// Runtime serves new chats until the owner picks another default in Settings: "cursor-sdk" (default) or "pi".
+	// Existing chats keep the runtime they started with.
+	Runtime string `json:"runtime,omitempty"`
+	// Runtimes are all the runtimes this server may run (the edition's list); the owner enables them in Settings.
+	// Empty means just Runtime. Additive: a contour without it behaves as before.
+	Runtimes []string        `json:"runtimes,omitempty"`
 	Provider string          `json:"provider,omitempty"` // pi: "yandex", "gigachat" or "openai" (any OpenAI-compatible endpoint)
 	Pi       PiConfig        `json:"pi,omitempty"`
 	Yandex   *YandexConfig   `json:"yandex,omitempty"`
@@ -174,28 +178,70 @@ func Parse(raw []byte, name string) (Config, error) {
 	return c, nil
 }
 
-// RuntimeID is the runtime of new chats.
+// RuntimeID is the default runtime of new chats (before the owner's choice in Settings).
 func (c Config) RuntimeID() string {
 	if c.Runtime == "" {
+		if len(c.Runtimes) > 0 {
+			return c.Runtimes[0]
+		}
 		return codingagent.RuntimeCursorSDK
 	}
 	return c.Runtime
 }
 
-// UsesPi reports whether this contour runs Pi.
-func (c Config) UsesPi() bool { return c.RuntimeID() == codingagent.RuntimePi }
+// Allowed lists the runtimes this server may run, the default first, without repeats.
+func (c Config) Allowed() []string {
+	out := []string{c.RuntimeID()}
+	for _, r := range c.Runtimes {
+		if r != out[0] {
+			dup := false
+			for _, o := range out {
+				dup = dup || o == r
+			}
+			if !dup {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// Allows reports whether the runtime may run on this server.
+func (c Config) Allows(runtime string) bool {
+	for _, r := range c.Allowed() {
+		if r == runtime {
+			return true
+		}
+	}
+	return false
+}
+
+// UsesPi reports whether this contour may run Pi (and so needs a provider).
+func (c Config) UsesPi() bool { return c.Allows(codingagent.RuntimePi) }
 
 // Validate checks the config; it never touches the environment or the disk.
 func (c Config) Validate() error {
-	switch c.RuntimeID() {
-	case codingagent.RuntimeCursorSDK:
+	seen := map[string]bool{}
+	for _, r := range c.Runtimes {
+		if r != codingagent.RuntimeCursorSDK && r != codingagent.RuntimePi {
+			return fmt.Errorf(`unknown runtime %q in "runtimes" (cursor-sdk or pi)`, r)
+		}
+		if seen[r] {
+			return fmt.Errorf(`runtime %q is listed twice in "runtimes"`, r)
+		}
+		seen[r] = true
+	}
+	if c.Runtime != "" && c.Runtime != codingagent.RuntimeCursorSDK && c.Runtime != codingagent.RuntimePi {
+		return fmt.Errorf(`unknown runtime %q (cursor-sdk or pi)`, c.Runtime)
+	}
+	if len(c.Runtimes) > 0 && !seen[c.RuntimeID()] {
+		return fmt.Errorf(`default runtime %q is not in "runtimes"`, c.RuntimeID())
+	}
+	if !c.UsesPi() {
 		if c.Provider != "" || c.Yandex != nil || c.GigaChat != nil || len(c.OpenAI) > 0 {
-			return errors.New(`runtime "cursor-sdk" takes no provider: remove "provider", "yandex", "gigachat" and "openai", or set "runtime": "pi"`)
+			return errors.New(`runtime "cursor-sdk" takes no provider: remove "provider", "yandex", "gigachat" and "openai", or allow runtime "pi"`)
 		}
 		return nil
-	case codingagent.RuntimePi:
-	default:
-		return fmt.Errorf(`unknown runtime %q (cursor-sdk or pi)`, c.Runtime)
 	}
 	switch c.Provider {
 	case "yandex":
@@ -469,6 +515,30 @@ func (c Config) EgressHosts() ([]string, error) {
 	return prov.Hosts(), nil
 }
 
+// ProviderKeySet answers, per provider id of the menu, whether its credential is set in the environment (a provider
+// that needs no key always is). It reads the environment per call, nothing is stored.
+func (c Config) ProviderKeySet(getenv func(string) string) func(provider string) bool {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	set := func(name string) bool { return strings.TrimSpace(getenv(name)) != "" }
+	return func(provider string) bool {
+		switch c.Provider {
+		case "yandex":
+			return set(EnvYandexKey)
+		case "gigachat":
+			return set(EnvGigaChatKey)
+		case "openai":
+			for _, o := range c.OpenAI {
+				if o.ID == provider {
+					return o.NoKey || set(o.KeyEnv)
+				}
+			}
+		}
+		return false
+	}
+}
+
 // Build is the Pi adapter of this contour. A broken config is an error (the server does not start); a missing Node,
 // Pi, bwrap or key is not: the adapter reports it through Ready and the agent stays off.
 func Build(c Config, env Env) (*pi.Adapter, error) {
@@ -504,7 +574,7 @@ func Build(c Config, env Env) (*pi.Adapter, error) {
 	}
 	return pi.New(pi.Options{
 		Label: label, Provider: c.ProviderName(), Compat: c.Compat(), DataDir: env.DataDir, Install: install, LocateErr: locErr,
-		Gateway: providergw.New(prov, env.Log), Models: models, Log: env.Log,
+		Gateway: providergw.New(prov, env.Log), Models: models, Log: env.Log, ProviderKey: c.ProviderKeySet(getenv),
 	}), nil
 }
 

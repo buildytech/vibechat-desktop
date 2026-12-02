@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/bridge"
+	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
 )
 
 // A trimmed ListModels answer of a real key (shape as of SDK 1.2.0).
@@ -119,3 +120,16 @@ func TestMarkUnavailableDropsBothVariants(t *testing.T) {
 type fixedTestKey string
 
 func (k fixedTestKey) Key() (string, string) { return string(k), "test" }
+
+func TestStatusNamesTheMissingBridgeFirst(t *testing.T) {
+	r := NewRunner(RunnerOptions{Located: errors.New("cursor-sdk-bridge not found"), Keys: emptyKeys{}})
+	defer r.Close()
+	status, detail := NewAdapter(r, nil).Status()
+	if status != codingagent.StatusMissingBridge || !strings.Contains(detail, "cursor-sdk-bridge") {
+		t.Fatalf("%s %s", status, detail)
+	}
+}
+
+type emptyKeys struct{}
+
+func (emptyKeys) Key() (string, string) { return "", "" }

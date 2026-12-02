@@ -61,14 +61,24 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		return nil, nil, fmt.Errorf("data folder %s: %w", c.DataDir, err)
 	}
 	exe := Exe()
-	install, locErr := bridge.Locate(exe, os.Getenv)
-	runner := cursor.NewRunner(cursor.RunnerOptions{Install: install, Located: locErr, Keys: c.Keys, DataDir: c.DataDir, HookExe: exe, Log: logf})
-	if err := runner.SandboxError(); err != nil {
-		log.Printf("agent disabled (fail closed): %v", err)
-	} else {
-		log.Printf("agent: cursor-sdk-bridge %s with the SDK sandbox", install.Manifest.Describe())
+	var adapters []codingagent.Adapter
+	// closeAll stops what was started so far when New fails halfway.
+	closeAll := func() {
+		for _, a := range adapters {
+			a.Close()
+		}
 	}
-	adapters := []codingagent.Adapter{cursor.NewAdapter(runner, c.Keys)}
+	// The edition decides which runtimes exist on this server: a Pi-only edition has no Cursor adapter (and no bridge).
+	if c.Contour.Allows(codingagent.RuntimeCursorSDK) {
+		install, locErr := bridge.Locate(exe, os.Getenv)
+		runner := cursor.NewRunner(cursor.RunnerOptions{Install: install, Located: locErr, Keys: c.Keys, DataDir: c.DataDir, HookExe: exe, Log: logf})
+		if err := runner.SandboxError(); err != nil {
+			log.Printf("agent disabled (fail closed): %v", err)
+		} else {
+			log.Printf("agent: cursor-sdk-bridge %s with the SDK sandbox", install.Manifest.Describe())
+		}
+		adapters = append(adapters, cursor.NewAdapter(runner, c.Keys))
+	}
 	def := c.Runtime
 	if def == "" {
 		def = c.Contour.RuntimeID()
@@ -76,7 +86,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 	if c.Contour.UsesPi() {
 		pa, err := contour.Build(c.Contour, contour.Env{LookPath: exec.LookPath, DataDir: c.DataDir, Log: logf})
 		if err != nil {
-			runner.Close()
+			closeAll()
 			return nil, nil, fmt.Errorf("contour config: %w", err)
 		}
 		if err := pa.Ready(); err != nil {
@@ -88,12 +98,19 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 	}
 	agents, err := codingagent.NewRegistry(def, adapters...)
 	if err != nil {
-		runner.Close()
+		closeAll()
 		return nil, nil, fmt.Errorf("coding agent runtime: %w", err)
+	}
+	// The owner's Settings > Agents choices, kept next to the state; what the edition no longer allows is dropped.
+	settingsFile := filepath.Join(c.DataDir, "agents.json")
+	if stored, ok, err := codingagent.LoadSettings(settingsFile); err != nil {
+		log.Printf("agent settings ignored: %v", err)
+	} else if ok {
+		agents.Restore(stored)
 	}
 	h := host.New(host.Options{
 		Seam: seam, Version: appid.Version, Store: st, Agents: agents, Templates: assets.Templates(),
-		Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
+		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
 	})
 	var once sync.Once

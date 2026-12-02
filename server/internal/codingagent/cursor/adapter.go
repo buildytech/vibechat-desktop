@@ -35,7 +35,22 @@ func (a *Adapter) Capabilities() codingagent.Capabilities {
 	}
 }
 
-func (a *Adapter) Ready() error      { return a.r.SandboxError() }
+func (a *Adapter) Ready() error { return a.r.SandboxError() }
+
+// Status says why the agent is off: no bridge, no sandbox, no key (checked in that order), or ready.
+func (a *Adapter) Status() (string, string) {
+	if err := a.r.BridgeError(); err != nil {
+		return codingagent.StatusMissingBridge, "cursor-sdk-bridge was not found next to vibechat-server: " + err.Error()
+	}
+	if err := a.r.SandboxError(); err != nil {
+		return codingagent.StatusSandboxUnavailable, err.Error()
+	}
+	if !a.HasCredential() {
+		return codingagent.StatusNoKey, ""
+	}
+	return codingagent.StatusReady, ""
+}
+
 func (a *Adapter) Unsandboxed() bool { return a.r.Unsandboxed() }
 func (a *Adapter) HasCredential() bool {
 	return a.r.HasKey()

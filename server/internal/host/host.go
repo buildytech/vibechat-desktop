@@ -31,10 +31,13 @@ type Options struct {
 	Seam    Seam
 	Version string
 	Store   *store.Store
-	// Agents are the coding-agent runtimes of this server; the default one serves new chats (its contour config).
-	Agents      *codingagent.Registry
-	Templates   []templates.Profile
-	ProjectsDir string
+	// Agents are the coding-agent runtimes of this server; the default one serves new chats (the owner's choice in
+	// Settings > Agents, else its contour config).
+	Agents *codingagent.Registry
+	// AgentSettingsFile keeps the owner's Settings > Agents choices ("" = not persisted).
+	AgentSettingsFile string
+	Templates         []templates.Profile
+	ProjectsDir       string
 	// WorktreesDir holds per-session git worktrees (outside the project folder); "" turns worktrees off.
 	WorktreesDir string
 	// Preview runs dev servers; nil turns the preview off.
@@ -75,8 +78,10 @@ type Host struct {
 	router *Router
 	bus    *Bus
 	mu     sync.Mutex
-	runs   map[string]*activeRun // by session id
-	setup  map[string]*projectSetup
+	// agentsMu orders the changes of Settings > Agents.
+	agentsMu sync.Mutex
+	runs     map[string]*activeRun // by session id
+	setup    map[string]*projectSetup
 }
 
 // New builds the host and registers the routes this build implements.
@@ -95,6 +100,7 @@ func New(opts Options) *Host {
 		return h
 	}
 	h.registerAccount()
+	h.registerAgentSettings()
 	h.registerProjects()
 	h.registerFiles()
 	h.registerAgent()

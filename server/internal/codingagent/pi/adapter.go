@@ -36,6 +36,9 @@ type Options struct {
 	// Gateway is the provider gateway of this server (started with the first run, closed with the adapter).
 	Gateway *providergw.Gateway
 	Models  []ModelEntry
+	// ProviderKey tells whether a provider of the menu has its key set; the menu then lists only the models of such
+	// providers. nil lists every model.
+	ProviderKey func(provider string) bool
 	// Compat is added to the generated models.json compat block (per provider quirks).
 	Compat map[string]any
 	Log    func(string)
@@ -110,6 +113,17 @@ func (a *Adapter) Ready() error {
 	return a.o.Gateway.Provider().Ready()
 }
 
+// Status says why the agent is off: the provider keys first (the owner's to fix), then the runtime itself.
+func (a *Adapter) Status() (string, string) {
+	if a.o.ProviderKey != nil && len(a.menu()) == 0 {
+		return codingagent.StatusProviderKeyMissing, "no provider key is set in the server environment"
+	}
+	if err := a.Ready(); err != nil {
+		return codingagent.StatusUnavailable, err.Error()
+	}
+	return codingagent.StatusReady, ""
+}
+
 func (a *Adapter) Unsandboxed() bool { return false }
 
 // Credential is nil: the provider keys live in the server's environment, not in a slot the Studio can fill.
@@ -128,11 +142,38 @@ func (a *Adapter) CheckCredential(context.Context, string) (codingagent.Account,
 
 func (a *Adapter) Unauthenticated(error) bool { return false }
 
+// Models is the menu of the providers that have a key; with none set it is empty.
 func (a *Adapter) Models(context.Context) ([]codingagent.Model, error) {
-	return Menu(a.o.Provider, a.o.Models), nil
+	return a.menu(), nil
+}
+
+func (a *Adapter) menu() []codingagent.Model {
+	all := Menu(a.o.Provider, a.o.Models)
+	if a.o.ProviderKey == nil {
+		return all
+	}
+	out := make([]codingagent.Model, 0, len(all))
+	for _, m := range all {
+		if a.o.ProviderKey(m.Provider) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ProviderKeys reports, for each provider of the menu, whether its key is set (for the Settings status).
+func (a *Adapter) ProviderKeys() map[string]bool {
+	out := map[string]bool{}
+	for _, m := range Menu(a.o.Provider, a.o.Models) {
+		out[m.Provider] = a.o.ProviderKey == nil || a.o.ProviderKey(m.Provider)
+	}
+	return out
 }
 
 func (a *Adapter) DefaultModel() codingagent.Model {
+	if m := a.menu(); len(m) > 0 {
+		return m[0]
+	}
 	if m := Menu(a.o.Provider, a.o.Models); len(m) > 0 {
 		return m[0]
 	}

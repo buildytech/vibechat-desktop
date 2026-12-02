@@ -83,7 +83,30 @@ func TestMenuOfSeveralProvidersAndItsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ad, err := Build(c, Env{Getenv: func(string) string { return "" }, DataDir: t.TempDir()})
+	both := func(n string) string {
+		if n == "VIBECHAT_CLOUDRU_KEY" || n == "VIBECHAT_OPENROUTER_KEY" {
+			return "k"
+		}
+		return ""
+	}
+	// only the provider with a key is offered
+	only := func(n string) string {
+		if n == "VIBECHAT_OPENROUTER_KEY" {
+			return "k"
+		}
+		return ""
+	}
+	one, err := Build(c, Env{Getenv: only, DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := one.Models(context.Background()); len(ms) != 1 || ms[0].ID != "openrouter/gpt-oss-120b" {
+		t.Fatalf("only the keyed provider: %+v", ms)
+	}
+	if one.DefaultModel().ID != "openrouter/gpt-oss-120b" {
+		t.Fatalf("default %+v", one.DefaultModel())
+	}
+	ad, err := Build(c, Env{Getenv: both, DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
