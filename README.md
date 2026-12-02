@@ -350,6 +350,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0001](docs/adr/0001-import-adapters-and-go-runner.md): import adapters and the Go templ runner.
 - [ADR 0002](docs/adr/0002-coding-agent-adapters.md): coding-agent adapters, the contour (Cursor SDK or Pi).
 - [ADR 0003](docs/adr/0003-editions.md): editions and profiles, the cloud (cell) mode, `edition.json` (proposed shape, not implemented yet).
+- [ADR 0004](docs/adr/0004-licenses-security-deploy.md): license tiers (regular, extended) and the signed license file, security levels, configuration layers, deploy through a template repository and CI, updates.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License
