@@ -55,6 +55,8 @@ func TestEditionFailsClosed(t *testing.T) {
 		},
 		"pi no provider": func(m map[string]any) { m["providers"] = []any{} },
 		"schema version": func(m map[string]any) { m["schemaVersion"] = 2 },
+		"unknown tier":   func(m map[string]any) { m["license"] = "platinum" },
+		"unknown level":  func(m map[string]any) { m["security"] = "paranoid" },
 	}
 	for name, f := range cases {
 		if _, err := parseEdition(mutate(t, f)); err == nil {
@@ -63,5 +65,9 @@ func TestEditionFailsClosed(t *testing.T) {
 	}
 	if _, err := parseEdition([]byte(privateEdition)); err != nil {
 		t.Fatal(err)
+	}
+	ok := mutate(t, func(m map[string]any) { m["license"] = "regular"; m["security"] = "hardware" })
+	if _, err := parseEdition(ok); err != nil {
+		t.Fatalf("license and security (ADR 0004): %v", err)
 	}
 }

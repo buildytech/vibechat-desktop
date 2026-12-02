@@ -55,7 +55,8 @@ type edition struct {
 	Templates     []string          `json:"templates"`
 	Branding      json.RawMessage   `json:"branding,omitempty"`
 	Legal         json.RawMessage   `json:"legal,omitempty"`
-	License       string            `json:"license,omitempty"`
+	License       string            `json:"license,omitempty"`  // regular | extended (ADR 0004)
+	Security      string            `json:"security,omitempty"` // basic | hardware | max (ADR 0004)
 	Auth          json.RawMessage   `json:"auth,omitempty"`
 	Access        json.RawMessage   `json:"access,omitempty"`
 	Billing       json.RawMessage   `json:"billing,omitempty"`
@@ -80,6 +81,16 @@ func parseEdition(raw []byte) (edition, error) {
 		return e, fmt.Errorf("edition.json: profile %s runs on the control plane (buildytech/control-plane), not on one server", e.Profile)
 	default:
 		return e, fmt.Errorf("edition.json: unknown profile %q", e.Profile)
+	}
+	switch e.License {
+	case "", "regular", "extended":
+	default:
+		return e, fmt.Errorf("edition.json: unknown license tier %q (regular or extended)", e.License)
+	}
+	switch e.Security {
+	case "", "basic", "hardware", "max":
+	default:
+		return e, fmt.Errorf("edition.json: unknown security level %q (basic, hardware or max)", e.Security)
 	}
 	if len(e.Runtimes) == 0 {
 		return e, errors.New("edition.json: no runtime")
