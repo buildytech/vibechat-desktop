@@ -55,8 +55,9 @@ type edition struct {
 	Templates     []string          `json:"templates"`
 	Branding      json.RawMessage   `json:"branding,omitempty"`
 	Legal         json.RawMessage   `json:"legal,omitempty"`
-	License       string            `json:"license,omitempty"`  // regular | extended (ADR 0004)
-	Security      string            `json:"security,omitempty"` // basic | hardware | max (ADR 0004)
+	License       string            `json:"license,omitempty"`   // regular | extended (ADR 0004)
+	Security      string            `json:"security,omitempty"`  // basic | hardware | max (ADR 0004)
+	CursorSdk     json.RawMessage   `json:"cursorSdk,omitempty"` // {keyEnv: CURSOR_API_KEY}, private + cursor-sdk
 	Auth          json.RawMessage   `json:"auth,omitempty"`
 	Access        json.RawMessage   `json:"access,omitempty"`
 	Billing       json.RawMessage   `json:"billing,omitempty"`
@@ -210,6 +211,12 @@ func editionCmd(p paths, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "edition %s (%s): wrote %s; set the provider keys (%s) in the server's environment and restart\n", e.Edition, e.Profile, dst, keyEnvs(e))
+	for _, r := range e.Runtimes {
+		if r == "cursor-sdk" {
+			fmt.Fprintln(stdout, "Set the Cursor key with vibechat-server set-key (or Studio Settings, Models and keys). The agent process receives it as CURSOR_API_KEY.")
+			break
+		}
+	}
 	return 0
 }
 

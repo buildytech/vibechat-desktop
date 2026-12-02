@@ -66,8 +66,21 @@ func TestEditionFailsClosed(t *testing.T) {
 	if _, err := parseEdition([]byte(privateEdition)); err != nil {
 		t.Fatal(err)
 	}
-	ok := mutate(t, func(m map[string]any) { m["license"] = "regular"; m["security"] = "hardware" })
+	ok := mutate(t, func(m map[string]any) {
+		m["license"] = "regular"
+		m["security"] = "hardware"
+		m["cursorSdk"] = map[string]any{"keyEnv": "CURSOR_API_KEY"}
+	})
 	if _, err := parseEdition(ok); err != nil {
-		t.Fatalf("license and security (ADR 0004): %v", err)
+		t.Fatalf("license, security and cursorSdk (ADR 0004): %v", err)
+	}
+	only := mutate(t, func(m map[string]any) {
+		m["contour"], m["dataRegion"] = "eu", "eu"
+		m["runtimes"] = []string{"cursor-sdk"}
+		m["providers"] = []any{}
+		m["cursorSdk"] = map[string]any{"keyEnv": "CURSOR_API_KEY"}
+	})
+	if _, err := parseEdition(only); err != nil {
+		t.Fatalf("cursor-only: %v", err)
 	}
 }
