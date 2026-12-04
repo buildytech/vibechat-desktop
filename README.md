@@ -170,9 +170,12 @@ in a Debian 13 Incus VM and in an Incus container inside it (`scripts/ci-server-
   (svelte, react, templ; `manifest.json` `buildy.pack.v1` names it, else `ui8kit.config.json` / `go.mod`):
   [ADR 0001](docs/adr/0001-import-adapters-and-go-runner.md).
 - Package: `bash scripts/package-server.sh` → `dist/vibechat-server-linux-amd64.deb` (`/usr/lib/vibechat-server`,
-  system user `vibechat`, `vibechat-server.service`, `vibechat-update.timer`). The timer runs
-  `vibechat-server update` daily: the newest GitHub release, if newer, checked against its `SHA256SUMS`, then
-  `dpkg -i` (integrity, not origin: release signing comes later).
+  system user `vibechat`, `vibechat-server.service`, `vibechat-update.timer`, `vibechat-update-now.path`). The timer
+  runs `vibechat-server update` daily, and Settings → Server → Update now starts the same job: the newest GitHub
+  release, if newer, checked against its `SHA256SUMS`, then `dpkg -i` (integrity, not origin: release signing comes
+  later). The on-demand path: the service user writes `/var/lib/vibechat/update-request`; the path unit starts the
+  existing root `vibechat-update.service`. A package upgrade enables the path unit on older servers. If
+  `/opt/vibechat/rust` was already installed, postinstall runs `ensure-rust` to refresh the pin.
 
 ```bash
 sudo dpkg -i vibechat-server-linux-amd64.deb
@@ -207,7 +210,11 @@ answered by the app itself, never by a server):
   start (the start screen shows "Connecting…", `connecting` in the answer); on failure the start screen says why.
 - The Studio, the projects, the agent and the Cursor key are the server's: a key entered in Settings is kept on the
   server (`secrets.File`, 0600 there), never on the PC. Settings shows the server version and a
-  warning when it is older than the app (it updates itself daily; `sudo vibechat-server update` to update now).
+  warning when it is older than the app. Settings → Server → Update now starts the same official updater on demand
+  (Bearer, no arguments; a systemd path unit watches a request file written by the service user, then the existing
+  root `vibechat-update.service` runs `vibechat-server update`). The service user and the agents never gain root or
+  sudo. After an install the window reconnects and shows the new version. A server too old for the route (for
+  example 0.2.18 and earlier) shows `sudo vibechat-server update` instead ([ADR 0007](docs/adr/0007-on-demand-update.md)).
   "Disconnect" goes back to the start screen; "Forget server" also drops the pin and the token.
 - `*.localhost`: previews are `http://<projectId>.preview.localhost:18121/`; `vibechat --probe-localhost` checks that
   the platform's webview resolves and frames such a name (CI on Linux/WebKitGTK, Windows/WebView2 and
@@ -370,6 +377,8 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0003](docs/adr/0003-editions.md): editions and profiles, the cloud (cell) mode, `edition.json` (proposed shape, not implemented yet).
 - [ADR 0004](docs/adr/0004-licenses-security-deploy.md): license tiers (regular, extended) and the signed license file, security levels, configuration layers, deploy through a template repository and CI, updates.
 - [ADR 0005](docs/adr/0005-cargo-runner.md): Rust projects imported as a ZIP: the cargo runner, lazy `ensure-rust`, egress, caches, the build status preview.
+- [ADR 0006](docs/adr/0006-server-admin-key.md): the server admin key (an age vault in the app) and diagnostics without SSH.
+- [ADR 0007](docs/adr/0007-on-demand-update.md): Update now in Settings → Server: the official updater on demand, without giving the service user root.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License
