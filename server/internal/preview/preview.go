@@ -455,14 +455,30 @@ func (s *server) handler() http.Handler {
 	rp := httputil.NewSingleHostReverseProxy(target)
 	base := rp.Director
 	rp.Director = func(r *http.Request) {
+		pub := publicOrigin(r)
 		base(r)
+		// Vite (and others) check Host against 127.0.0.1; keep that. Laravel-style apps build
+		// absolute asset URLs from the request origin: tell them the browser's origin so CSS
+		// and redirects point at the preview gateway, not the unexposed dev port.
 		r.Host = target.Host
 		dropPreviewCookies(r)
 		if o := r.Header.Get("Origin"); o != "" {
 			r.Header.Set("Origin", target.Scheme+"://"+target.Host)
 		}
+		r.Header.Set("X-Forwarded-Host", strings.TrimPrefix(strings.TrimPrefix(pub, "https://"), "http://"))
+		r.Header.Set("X-Forwarded-Proto", publicScheme(pub))
+		r.Header.Del("Accept-Encoding")
+		*r = *r.WithContext(context.WithValue(r.Context(), publicOriginKey{}, pub))
 	}
-	rp.ModifyResponse = allowFraming
+	rp.ModifyResponse = func(res *http.Response) error {
+		if err := allowFraming(res); err != nil {
+			return err
+		}
+		pub, _ := res.Request.Context().Value(publicOriginKey{}).(string)
+		backend := target.Scheme + "://" + target.Host
+		localhost := "http://localhost:" + strconv.Itoa(s.devPort)
+		return rewriteDevOrigin(res, pub, backend, localhost)
+	}
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("content-type", "text/html; charset=utf-8")
 		w.Header().Set("retry-after", "1")

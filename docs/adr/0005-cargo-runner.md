@@ -72,6 +72,12 @@ with `cargo run` and `PORT`, `HOST=127.0.0.1`, `APP_ENV=local`, `APP_DEBUG=true`
 It polls the build inputs (`*.rs`, `*.toml`, `Cargo.lock`, `*.sql`; not `target/`, `.git`, templates or assets) and
 rebuilds on change; a failed rebuild keeps the previous site running.
 
+The preview gateway keeps `Host` as the loopback dev server (Vite checks it) and sets `X-Forwarded-Host` /
+`X-Forwarded-Proto` to the browser's origin (`<projectId>.preview.localhost:<port>`). It also rewrites that
+loopback origin in redirects and text bodies. Frameworks that emit absolute asset URLs (Laravel Rust's
+`vendor_asset`, which serves the committed `crates/ui/public/ui.css` at `/vendor/ui/ui.css`) then point at the
+gateway the Studio iframe can reach, not at `127.0.0.1:<devPort>`.
+
 ### 6. Templates from disk, no rebuild
 
 Laravel Rust's `embed!` reads the files from the source folder when `APP_DEBUG` is on (owner confirmed for MiniJinja),
