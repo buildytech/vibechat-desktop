@@ -190,7 +190,7 @@ answered by the app itself, never by a server):
 
 - SSH is built in (`golang.org/x/crypto/ssh`, no `ssh` binary). The app makes an ed25519 key once and keeps the
   private key in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service; item
-  `vibechat-desktop` / `SSH_KEY`); Settings shows its public line and the root commands for the server: a user
+  `vibechat-desktop` / `SSH_KEY`; the admin key's vault identity is a separate item `ADMIN_VAULT_IDENTITY`); Settings shows its public line and the root commands for the server: a user
   `vibechat-tunnel` with no login shell whose key may only forward the two ports
   (`restrict,port-forwarding,permitopen="127.0.0.1:18120",permitopen="127.0.0.1:18121"`).
 - The host token (`vibechat-server token new`) goes into the keychain too (`SERVER_HOST_TOKEN`), never into a file,
@@ -218,9 +218,14 @@ answered by the app itself, never by a server):
   gateway as `<id>.preview.localhost:18121` (Origin / Referer mapped too), and the local port 18121 maps Vite's HMR
   socket (`ws://127.0.0.1:18121`, Origin `http://127.0.0.1:<P>`) to its project. `VIBECHAT_PREVIEW_PORTS=1|0`
   forces it on or off.
-- Server help (on the start screen and in Settings → Server, a lazy card, EN — RU): signing in as root with your own SSH key once root password
-  login is off (key paths on Windows / macOS / Linux, `ssh-copy-id` or the PowerShell line, the provider's web console
-  as the way back; the app's tunnel key cannot sign in) and backups of `/var/lib/vibechat` to an S3-compatible bucket
+- Diagnostics in Settings → Server (no SSH; host seam `GET /host/diagnostics/logs|doctor|report`): the service log
+  (the journal when readable, else this run's last 2000 lines from memory), `vibechat-server doctor`, and a ZIP report
+  (system facts, doctor, log). Keys, tokens, passwords and tickets are redacted on the server; in the app the report
+  goes through Save As.
+- Server help (on the start screen and in Settings → Server, a lazy card, EN — RU): signing in as root with the app's
+  admin key (Export) or your own SSH key once root password login is off (older servers: Create and the console
+  command; `ssh-copy-id` or the PowerShell line for your own key; the provider's web console as the way back; the
+  app's tunnel key cannot sign in) and backups of `/var/lib/vibechat` to an S3-compatible bucket
   with restic (a 0600 env file, `restic init`, a daily systemd service + timer with `forget --prune`, `restic
   snapshots`, restore with the server stopped). Commands: `third_party/studio/apps/studio/src/server-help.ts`.
 - Tests: `desktop/internal/remote` (an in-process SSH server with permitopen: transport, ticket flow, SSE, preview forward,
@@ -268,11 +273,21 @@ check, so a second run skips what is done (`/var/lib/vibechat-provision/state.js
     `/etc/ssh/sshd_config.d/00-vibechat.conf` (`PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
     `PermitRootLogin prohibit-password`), `sshd -t`, `sshd -T` check, reload. The app then signs in with its key and
     checks that the root password is refused; only then is the rollback timer stopped. Without that confirmation the
-    password login comes back by itself after 5 minutes. An optional root public key from the form goes into
-    `/root/.ssh/authorized_keys` before the lockdown (otherwise: the provider's web console).
+    password login comes back by itself after 5 minutes. The app's admin key for root (below) and an optional root
+    public key from the form go into `/root/.ssh/authorized_keys` before the lockdown; the confirmation also checks
+    that root signs in with the admin key.
 
 After step 10 the app connects to the server (remote mode). A run after the lockdown can no longer sign in with the
 password (`auth`): by design.
+
+**Admin key** ([ADR 0006](docs/adr/0006-server-admin-key.md)). Before step 1 the wizard makes an ed25519 key for root,
+one per server, separate from the tunnel key. The private key is kept in an age vault on the PC:
+`<data>/admin-keys/<server>.age` (0600, X25519) whose identity is the keychain item `ADMIN_VAULT_IDENTITY`; a rerun
+keeps the key. Settings → Server → Admin key: Check (root signs in with it), Export (a native confirmation the webview
+cannot click, then Save As, a 0600 file and the `ssh -i … root@…` line). A server set up before 0.2.18: Create makes
+the key, hands its public line to the server over the tunnel (`PUT /host/admin-key`, Bearer only, written to
+`/var/lib/vibechat/admin-key.pub`) and shows one command for the provider's web console that checks the app's SHA-256
+and appends it to root's `authorized_keys`; then Check.
 
 **Egress allowlist.** An Incus network ACL `vibechat-egress` on `vibechatbr0`: egress default reject, only TCP 443 to
 the IPv4 addresses (/32) of these names, plus DNS to the bridge's dnsmasq:
