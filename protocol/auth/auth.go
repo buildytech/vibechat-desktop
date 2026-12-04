@@ -121,6 +121,9 @@ func randomID() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// Bearer tells whether the request carries the host token itself (Authorization: Bearer), not just a session.
+func (a *TokenAuth) Bearer(r *http.Request) bool { return a.bearer(r) }
+
 // Authenticate accepts the Bearer host token or a live session cookie (and extends that session).
 func (a *TokenAuth) Authenticate(r *http.Request) (Principal, error) {
 	if a.bearer(r) {

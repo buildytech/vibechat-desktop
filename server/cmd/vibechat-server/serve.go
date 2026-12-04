@@ -176,6 +176,9 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	if err := keys.Check(); err != nil {
 		log.Printf("cursor key not used: %v", err)
 	}
+	// The last log lines of this run, for Settings > Server when the journal is not readable.
+	ring := newLogRing(2000)
+	log.SetOutput(io.MultiWriter(log.Writer(), ring))
 	logf := func(s string) { log.Print(s) }
 	// Project tools (bun install, the dev server) never see the data folder: secrets, auth, other projects.
 	isolate.Configure(isolate.Config{Hide: []string{p.data}, Require: isolate.RequireFromEnv()})
@@ -213,6 +216,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	h, closeHost, err := hostwire.New(seam, hostwire.Config{
 		DataDir: p.data, ProjectsDir: p.projects, Keys: keys, Preview: gw, Contour: cont,
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
+		Diagnostics: newServerDiag(p, *listen, ring), Bearer: ta.Bearer,
 	})
 	if err != nil {
 		return fail(err)

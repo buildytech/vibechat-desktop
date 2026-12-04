@@ -54,6 +54,12 @@ type Options struct {
 	// Tickets mints window sign-in tickets (vibechat-server's auth.TokenAuth); nil = no auth (the in-process Wails
 	// host), and POST /auth/ticket answers 404.
 	Tickets TicketIssuer
+	// Diagnostics answers GET /host/diagnostics/* (vibechat-server); nil = 501.
+	Diagnostics Diagnostics
+	// AdminKeyFile is where PUT /host/admin-key keeps the desktop app's admin key line, Bearer tells whether a request
+	// carries the host token itself (ADR 0006); either unset = 501.
+	AdminKeyFile string
+	Bearer       func(*http.Request) bool
 }
 
 // TicketIssuer is auth.TokenAuth's ticket side.
@@ -96,6 +102,7 @@ func New(opts Options) *Host {
 	h.router.Handle("GET /host/capabilities", h.capabilities)
 	h.router.Handle("GET /host/hello", h.hello)
 	h.router.Handle("POST /auth/ticket", h.ticket)
+	h.registerDiagnostics()
 	if opts.Store == nil {
 		return h
 	}

@@ -43,6 +43,14 @@ type Seam struct {
 	// saved by the app, desktop/internal/remote/archive.go).
 	DesktopArchive      []string `json:"desktopArchive"`
 	DesktopArchiveInput []string `json:"desktopArchiveInput"`
+	// DesktopAdminKey / DesktopAdminKeyExport are the fields of the admin key routes' answers (ADR 0006,
+	// desktop/internal/remote/adminkey.go); HostDiagnostics the server's GET /host/diagnostics/{logs,doctor} answer;
+	// HostAdminKeyInput / HostAdminKeyHandoff PUT /host/admin-key's input and answer (a remote route, Bearer only).
+	DesktopAdminKey       []string `json:"desktopAdminKey"`
+	DesktopAdminKeyExport []string `json:"desktopAdminKeyExport"`
+	HostDiagnostics       []string `json:"hostDiagnostics"`
+	HostAdminKeyInput     []string `json:"hostAdminKeyInput"`
+	HostAdminKeyHandoff   []string `json:"hostAdminKeyHandoff"`
 }
 
 // SeamAuth are the session constants of the remote host (HOST_SESSION_PATH and friends).

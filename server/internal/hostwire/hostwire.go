@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +51,9 @@ type Config struct {
 	InstanceID  string
 	PreviewPort int
 	Tickets     host.TicketIssuer
+	// Diagnostics and Bearer: see host.Options (server only); the admin key line lives in <DataDir>/admin-key.pub.
+	Diagnostics host.Diagnostics
+	Bearer      func(*http.Request) bool
 }
 
 // New builds the host seam with its store, the Cursor agent runner (bridge + mandatory SDK sandbox) and the
@@ -112,6 +116,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		Seam: seam, Version: appid.Version, Store: st, Agents: agents, Templates: assets.Templates(),
 		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
+		Diagnostics: c.Diagnostics, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
 	})
 	var once sync.Once
 	return h, func() {
@@ -210,4 +215,12 @@ func CheckKey(data, logFile string, keys codingagent.KeyStore, setKeyHint string
 	}
 	say("log: %s", logFile)
 	return code
+}
+
+// adminKeyFile is <data>/admin-key.pub on the server (Bearer set), "" in a host without the token (no handoff).
+func adminKeyFile(c Config) string {
+	if c.Bearer == nil || c.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(c.DataDir, "admin-key.pub")
 }
