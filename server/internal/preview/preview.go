@@ -25,8 +25,10 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -37,6 +39,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/cargodev"
 	"github.com/buildytech/vibechat-desktop/server/internal/host"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
@@ -140,7 +143,8 @@ type server struct {
 	publicOrigin bool
 }
 
-func (s *server) snapshot() host.PreviewStatus {
+// base is the state without asking the dev server anything (safe under the manager's lock).
+func (s *server) base() host.PreviewStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := host.PreviewStatus{Status: s.status, Ready: s.ready, Error: s.err}
@@ -148,6 +152,70 @@ func (s *server) snapshot() host.PreviewStatus {
 		st.URL = s.origin + "/"
 	}
 	return st
+}
+
+// snapshot is base plus, for a PublicOrigin project, the cargo-dev build state (one short request to the dev port).
+func (s *server) snapshot() host.PreviewStatus {
+	st := s.base()
+	s.mu.Lock()
+	pub, alive := s.publicOrigin, s.status != "exited"
+	s.mu.Unlock()
+	if !pub {
+		return st
+	}
+	st.Log = s.out.Tail()
+	if !alive {
+		st.Build = &host.PreviewBuild{State: "failed", Log: lastLines(st.Log, 30)}
+		return st
+	}
+	// A Cargo preview answers HTTP from its first second (the build status page holds the port), so "running" and
+	// "ready" alone say nothing about the site: the cargo-dev status tells building, failed or the site itself.
+	b := s.probeBuild()
+	st.Build = &b
+	switch b.State {
+	case "building":
+		st.Status, st.Ready = "starting", false
+	case "failed":
+		st.Status, st.Ready = "running", false
+	default:
+		st.Status, st.Ready = "running", true
+	}
+	return st
+}
+
+// probeBuild asks the cargo-dev loop (cargodev.StatusPath on the dev port) where it is: JSON while the build status
+// page holds the port, anything else is the running site, no answer is the site still starting.
+func (s *server) probeBuild() host.PreviewBuild {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	res, err := client.Get("http://127.0.0.1:" + strconv.Itoa(s.devPort) + cargodev.StatusPath)
+	if err != nil {
+		return host.PreviewBuild{State: "building", Step: "Starting the site"}
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusOK && strings.HasPrefix(res.Header.Get("content-type"), "application/json") {
+		var j struct {
+			Building bool   `json:"building"`
+			Failed   bool   `json:"failed"`
+			Step     string `json:"step"`
+			Compiled int    `json:"compiled"`
+			Log      string `json:"log"`
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&j) == nil {
+			if j.Failed {
+				return host.PreviewBuild{State: "failed", Step: j.Step, Compiled: j.Compiled, Log: j.Log}
+			}
+			return host.PreviewBuild{State: "building", Step: j.Step, Compiled: j.Compiled}
+		}
+	}
+	return host.PreviewBuild{State: "ready"}
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Status answers the project's preview state ("stopped" when none).
@@ -186,7 +254,7 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.projects[id]; s != nil {
-		if st := s.snapshot(); st.Status != "exited" {
+		if st := s.base(); st.Status != "exited" {
 			return st, nil
 		}
 		m.stopLocked(id)
@@ -258,7 +326,7 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 	go s.waitReady()
 	m.projects[id] = s
 	m.log(fmt.Sprintf("preview %s: %s (%s, dev 127.0.0.1:%d, proxy %s)", id, strings.Join(argv, " "), mode, devPort, s.origin))
-	return s.snapshot(), nil
+	return s.base(), nil
 }
 
 func (s *server) waitReady() {
@@ -275,6 +343,13 @@ func (s *server) waitReady() {
 			continue
 		}
 		res.Body.Close()
+		if s.publicOrigin {
+			// The build status page answers at once; a cold Rust build takes minutes and must not use up the wait.
+			if b := s.probeBuild(); b.State == "building" {
+				deadline = time.Now().Add(readyWait)
+				continue
+			}
+		}
 		s.mu.Lock()
 		if s.status == "starting" {
 			s.status, s.ready = "running", true
@@ -474,7 +549,7 @@ func (s *server) handler() http.Handler {
 		}
 	}
 	if !s.publicOrigin {
-		// Dev servers (Vite) are shown in the Studio iframe. An app that sets its own frame and cookie policy is not
+		// Dev servers (Vite, Go) are shown in the Studio iframe. An app that sets its own frame and cookie policy is not
 		// weakened: it opens in its own window (Preview > open in a new window).
 		rp.ModifyResponse = allowFraming
 	}
@@ -529,6 +604,13 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 		t.buf.Next(over)
 	}
 	return len(p), nil
+}
+
+// Tail is everything kept (the last max bytes).
+func (t *tailBuffer) Tail() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.buf.String()
 }
 
 func (t *tailBuffer) String() string {

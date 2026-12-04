@@ -94,6 +94,9 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
+	pr := h.beginProgress(p.ID)
+	defer h.endProgress(p.ID, pr)
+	ctx = withProgress(ctx, pr)
 	if err := InstallDeps(ctx, p.Path, im.Template, h.opts.Log); err != nil {
 		WriteError(w, http.StatusInternalServerError, "Imported, but installing dependencies failed: "+err.Error())
 		return

@@ -78,6 +78,7 @@ func (rustAdapter) Verify(ctx context.Context, dir string, tpl templates.Profile
 			return err
 		}
 		defer release()
+		progressOf(ctx).Phase("build")
 		return runProjectTool(ctx, dir, []string{"cargo", "build"}, toolSpec(tpl), log, &out)
 	}()
 	if err != nil {

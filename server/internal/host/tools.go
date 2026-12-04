@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -41,7 +42,11 @@ func runCmd(ctx context.Context, dir string, shown, argv, env []string, mode str
 	cmd.Env = env
 	procgroup.Prepare(cmd)
 	var buf bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &buf, &buf
+	var sink io.Writer = &buf
+	if pr := progressOf(ctx); pr != nil {
+		sink = io.MultiWriter(&buf, newLineWriter(pr.Line))
+	}
+	cmd.Stdout, cmd.Stderr = sink, sink
 	if err := cmd.Start(); err != nil {
 		return err
 	}

@@ -68,7 +68,7 @@ func (h *Host) projectJSON(p store.Project) map[string]any {
 	if t, ok := h.template(tid); ok {
 		tid = t.ID // a former id (alias) reads as the template's current id
 	}
-	return map[string]any{"id": p.ID, "name": p.Name, "status": status, "preview_url": url, "template_id": tid, "created_at": p.CreatedAt, "updated_at": p.UpdatedAt}
+	return map[string]any{"id": p.ID, "name": p.Name, "status": status, "preview_url": url, "template_id": tid, "public_origin": h.publicOrigin(p), "created_at": p.CreatedAt, "updated_at": p.UpdatedAt}
 }
 
 func (h *Host) listProjects(w http.ResponseWriter, _ *http.Request, _ Params) {

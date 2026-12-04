@@ -87,6 +87,29 @@ Consequence: the Studio window and the preview are cross-site (desktop: `127.0.0
 `X-Frame-Options: SAMEORIGIN` blocks it. The preview of a Cargo app opens in its own window (Preview toolbar, "open
 in a new window"), where `/admin` sign-in holds its session and POSTs pass CSRF (419 only without a token).
 
+Outside the frame, honestly (v0.2.20). The Studio used to mount the iframe anyway and show "refused to connect", and
+the agent could not tell that from a dead site. Now:
+
+- The host marks the project and its status (`public_origin` / `publicOrigin`, additive) and the Studio does not mount
+  the iframe: the Preview panel shows a card (why it is not framed, the build state, "Open in new window"; one named
+  window per project, brought to the front on later clicks). Studio ADR 0006 addendum.
+- "Running" and "ready" were wrong for a Cargo preview: the build status page holds the dev port and answers HTTP from the
+  first second, so the first poll said ready during a cold build. For a PublicOrigin project the preview manager asks
+  the cargo-dev status (`/.vibechat/build-status`: building, failed, step, crates compiled, the end of the log) and
+  reports `build.state` building | ready | failed; building is `starting`, not ready, and the ready wait is not spent
+  while a build runs.
+- The agent: a short host note in front of its prompt (the stored message stays what the user typed) says the preview
+  runs through cargo-dev, opens in its own window, a framed "refused to connect" is expected, and not to inspect the
+  server binary; and two read-only files in its work folder, refreshed every 3 s while a run goes on:
+  `.vibechat/preview-status.json` (state, step, error) and `.vibechat/preview.log` (the last 150 lines of the build and
+  site output). Secrets are masked first (`redact`: values of password/token/secret/key/cookie/session names, Bearer
+  tokens, preview grants, `base64:` keys, long opaque tokens). The files are written with `os.Root` (the agent owns the
+  folder; a link planted as `.vibechat` or inside it is replaced, never followed), kept out of git through
+  `.git/info/exclude`, out of the file tree, and out of the rebuild fingerprint. The jail is unchanged: no ports, no
+  host files, no preview API.
+- While a ZIP import is open, `GET /projects/:id/status` carries `setup` (toolchain, fetch, build, the last output line,
+  crates compiled so far) and the import wait shows it instead of a bare spinner.
+
 ### 6. Templates from disk, no rebuild
 
 Laravel Rust's `embed!` reads the files from the source folder when `APP_DEBUG` is on (owner confirmed for MiniJinja),
@@ -108,6 +131,11 @@ binary, no system libsqlite3, the C compiler above builds it. No server package 
 | Preview from an empty `target/`: status page / site 200 | 0.07 s / 34 s |
 | Rust edit to new page through the gateway | 2.6 s |
 | Template edit to new page (no rebuild, same process) | under 0.1 s |
+
+Reported on the owner's server (v0.2.19, 2 vCPU, 4 GiB, starter ed93d7d, the lazy toolchain in the data folder, crates through
+the egress allowlist): the first start took about 8 minutes, not the "up to a minute" the wait hint said; that is the same
+steps as the table, several times slower. The hint now says several minutes, 5 to 10 on 2 vCPU (the split of the 8 minutes
+was not measured on that server).
 
 Sizes: toolchain 624 MB, `CARGO_HOME` 602 MB (shared), `target/` 1.3 to 1.6 GB per project. On the wizard's container
 (2 vCPU, 4 GiB) expect the cold build to be several times slower.

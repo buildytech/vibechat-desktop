@@ -336,6 +336,9 @@ func (h *Host) runPrompt(ctx context.Context, p store.Project, s *store.Session,
 	if err := h.syncBeforeRun(ctx, p, *s); err != nil {
 		return fail(err.Error())
 	}
+	// A Cargo app's preview is outside the agent's reach: its status and log are files in the work folder (agentpreview.go).
+	stopReport := h.keepPreviewReport(p, h.sessionDir(p, *s))
+	defer stopReport()
 	sess, err := ad.Open(ctx, codingagent.OpenRequest{Resume: s.AgentID, Cwd: h.sessionDir(p, *s), ModelID: body.ModelID, ModelParams: body.ModelParams})
 	if err != nil {
 		var oe *codingagent.OpenError
@@ -351,7 +354,7 @@ func (h *Host) runPrompt(ctx context.Context, p store.Project, s *store.Session,
 		s.AgentID = handle
 		_ = h.opts.Store.PutSession(*s)
 	}
-	run := sess.Start(ctx, s.ID, runID, codingagent.Prompt{Text: body.Text, Images: body.Images}, func(e codingagent.Event) { h.publish(s.ID, e) })
+	run := sess.Start(ctx, s.ID, runID, codingagent.Prompt{Text: h.promptFor(p, body.Text), Images: body.Images}, func(e codingagent.Event) { h.publish(s.ID, e) })
 	h.mu.Lock()
 	if active := h.runs[s.ID]; active != nil {
 		active.run = run

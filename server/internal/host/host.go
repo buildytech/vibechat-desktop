@@ -90,6 +90,7 @@ type Host struct {
 	agentsMu sync.Mutex
 	runs     map[string]*activeRun // by session id
 	setup    map[string]*projectSetup
+	progress map[string]*setupProgress // what an open ZIP import is doing, by project id
 }
 
 // New builds the host and registers the routes this build implements.
@@ -100,7 +101,7 @@ func New(opts Options) *Host {
 	if opts.Log == nil {
 		opts.Log = func(string) {}
 	}
-	h := &Host{opts: opts, router: NewRouter(opts.Seam), bus: NewBus(), runs: map[string]*activeRun{}, setup: map[string]*projectSetup{}}
+	h := &Host{opts: opts, router: NewRouter(opts.Seam), bus: NewBus(), runs: map[string]*activeRun{}, setup: map[string]*projectSetup{}, progress: map[string]*setupProgress{}}
 	h.router.Handle("GET /host/capabilities", h.capabilities)
 	h.router.Handle("GET /host/hello", h.hello)
 	h.router.Handle("POST /auth/ticket", h.ticket)

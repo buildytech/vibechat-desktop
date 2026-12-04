@@ -169,8 +169,8 @@ func TestFirstBuildFailureServesTheLog(t *testing.T) {
 		code, body := get(t, base+"/")
 		return code == http.StatusInternalServerError && strings.Contains(body, "E0425")
 	})
-	if _, body := get(t, base+StatusPath); !strings.Contains(body, `"failed":true`) {
-		t.Fatalf("status %s", body)
+	if _, body := get(t, base+StatusPath); !strings.Contains(body, `"failed":true`) || !strings.Contains(body, `"log":`) || !strings.Contains(body, "E0425") {
+		t.Fatalf("status (a failure carries the end of the log) %s", body)
 	}
 }
 

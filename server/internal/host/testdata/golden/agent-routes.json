@@ -117,6 +117,7 @@
         "id": "\u003cid1\u003e",
         "name": "golden",
         "preview_url": null,
+        "public_origin": false,
         "status": "starting",
         "template_id": "mini",
         "updated_at": "\u003ctime\u003e"

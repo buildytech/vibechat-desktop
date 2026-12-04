@@ -30,6 +30,9 @@ type fakeAgent struct {
 	unsandboxed bool
 	cwds        []string
 	cancelled   []string
+	// prompts are the texts the agent got; peeked holds what a "peek" run read from the work folder.
+	prompts []string
+	peeked  map[string]string
 }
 
 var _ codingagent.Adapter = (*fakeAgent)(nil)
@@ -91,16 +94,35 @@ type fakeSession struct {
 func (s *fakeSession) Handle() string { return s.handle }
 func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p codingagent.Prompt, emit func(codingagent.Event)) codingagent.Run {
 	r := &fakeRun{f: s.f, runID: runID}
+	text := p.Text
+	s.f.mu.Lock()
+	s.f.prompts = append(s.f.prompts, p.Text)
+	s.f.mu.Unlock()
+	if strings.HasPrefix(text, "[VibeChat host note]") { // the note goes in front, the user's words follow
+		if _, rest, ok := strings.Cut(text, "\n\n"); ok {
+			text = rest
+		}
+	}
 	switch {
-	case p.Text == "fail":
+	case text == "fail":
 		r.err = errors.New("boom")
+	case text == "peek":
+		got := map[string]string{}
+		for _, n := range []string{".vibechat/preview-status.json", ".vibechat/preview.log"} {
+			b, _ := os.ReadFile(filepath.Join(s.cwd, n))
+			got[n] = string(b)
+		}
+		s.f.mu.Lock()
+		s.f.peeked = got
+		s.f.mu.Unlock()
+		r.res.Text = "peeked"
 	default:
-		if err := os.WriteFile(filepath.Join(s.cwd, p.Text+".txt"), []byte(p.Text), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(s.cwd, text+".txt"), []byte(text), 0o644); err != nil {
 			r.err = err
 			break
 		}
-		r.res.Text = "wrote " + p.Text
-		emit(codingagent.MessageDelta{Ref: codingagent.Ref{SessionID: sessionID, RunID: runID}, Text: "wrote " + p.Text})
+		r.res.Text = "wrote " + text
+		emit(codingagent.MessageDelta{Ref: codingagent.Ref{SessionID: sessionID, RunID: runID}, Text: "wrote " + text})
 	}
 	return r
 }

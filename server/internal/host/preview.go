@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
 
@@ -16,6 +17,19 @@ type PreviewStatus struct {
 	// URL is the preview proxy origin (no token); "" when stopped.
 	URL   string
 	Error string
+	// Build is the Rust build of a PublicOrigin project (cargo-dev: building, ready, failed); nil for other runners.
+	Build *PreviewBuild
+	// Log is the tail of the dev server's output for a PublicOrigin project (raw: redact before it leaves the host).
+	Log string
+}
+
+// PreviewBuild is where a PublicOrigin project's cargo-dev loop is: State building | ready | failed, the step and
+// the number of crates compiled so far while it builds, the end of the build log when it failed.
+type PreviewBuild struct {
+	State    string
+	Step     string
+	Compiled int
+	Log      string
 }
 
 // Preview runs one dev server per project behind a loopback proxy with one-time tokens (internal/preview).
@@ -83,7 +97,14 @@ func (h *Host) ensurePreview(w http.ResponseWriter, r *http.Request, prm Params)
 		WriteError(w, http.StatusInternalServerError, "Could not start the preview: "+err.Error())
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"status": st.Status, "previewUrl": st.URL})
+	WriteJSON(w, http.StatusOK, map[string]any{"status": st.Status, "previewUrl": st.URL, "publicOrigin": tpl.PublicOrigin})
+}
+
+// publicOrigin reports whether the project's template is a PublicOrigin app (Laravel Rust, ADR 0005): its own frame and
+// cookie policy stays, so the Studio shows its preview in a window of its own instead of the iframe.
+func (h *Host) publicOrigin(p store.Project) bool {
+	t, ok := h.template(p.TemplateID)
+	return ok && t.PublicOrigin
 }
 
 func (h *Host) stopPreview(w http.ResponseWriter, _ *http.Request, prm Params) {
@@ -102,18 +123,25 @@ func (h *Host) previewStatus(w http.ResponseWriter, _ *http.Request, prm Params)
 	if !ok {
 		return
 	}
+	pub := h.publicOrigin(p)
+	out := map[string]any{"status": "stopped", "previewUrl": nil, "ready": false, "publicOrigin": pub}
+	if pr := h.progressFor(p.ID); pr != nil {
+		out["setup"] = pr.snapshot() // an open ZIP import: toolchain, fetch, build
+	}
 	if h.opts.Preview == nil {
-		WriteJSON(w, http.StatusOK, map[string]any{"status": "stopped", "previewUrl": nil, "ready": false})
+		WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	st := h.opts.Preview.Status(p.ID)
-	var url any
 	if st.URL != "" {
-		url = st.URL
+		out["previewUrl"] = st.URL
 	}
-	out := map[string]any{"status": st.Status, "previewUrl": url, "ready": st.Ready}
+	out["status"], out["ready"] = st.Status, st.Ready
 	if st.Error != "" {
-		out["error"] = st.Error
+		out["error"] = redact(st.Error)
+	}
+	if b := st.Build; b != nil && pub {
+		out["build"] = map[string]any{"state": b.State, "step": redact(b.Step), "compiled": b.Compiled, "log": redact(b.Log)}
 	}
 	WriteJSON(w, http.StatusOK, out)
 }

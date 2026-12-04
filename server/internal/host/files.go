@@ -16,7 +16,7 @@ import (
 // fileMaxBytes caps the Studio editor's reads and writes (vibecode WORKSPACE_FILE_MAX_BYTES).
 const fileMaxBytes = 1 << 20
 
-var hiddenDirs = map[string]bool{".git": true, "node_modules": true, "dist": true, "coverage": true, ".vite": true}
+var hiddenDirs = map[string]bool{".git": true, "node_modules": true, "dist": true, "coverage": true, ".vite": true, ".vibechat": true}
 
 func (h *Host) registerFiles() {
 	h.router.Handle("GET /projects/:id/files", h.listFiles)

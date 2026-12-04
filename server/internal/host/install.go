@@ -33,12 +33,24 @@ func InstallDeps(ctx context.Context, dir string, tpl templates.Profile, log fun
 	}
 	if tpl.Tool == "cargo" {
 		// The toolchain arrives with the first Rust project (ADR 0005); rustc links with the system's cc.
-		if err := EnsureRust(ctx, log); err != nil {
+		pr := progressOf(ctx)
+		pr.Phase("toolchain")
+		elog := log
+		if pr != nil {
+			elog = func(s string) {
+				pr.Line(s)
+				if log != nil {
+					log(s)
+				}
+			}
+		}
+		if err := EnsureRust(ctx, elog); err != nil {
 			return err
 		}
 		if _, err := os.Stat(filepath.Join(dir, "Cargo.toml")); err != nil {
 			return nil // nothing to fetch yet (an empty worktree)
 		}
+		pr.Phase("fetch")
 	}
 	if tpl.Tool == "go" {
 		if err := checkGo(ctx, dir, tpl, log); err != nil {

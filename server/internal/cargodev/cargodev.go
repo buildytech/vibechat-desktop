@@ -49,7 +49,8 @@ func SiteEnv(port int) []string {
 	return []string{"PORT=" + strconv.Itoa(port), "HOST=127.0.0.1", "APP_ENV=local", "APP_DEBUG=true", "RUST_BACKTRACE=1"}
 }
 
-// StatusPath answers the build status as JSON while the status page holds the port.
+// StatusPath answers the build status as JSON while the status page holds the port: building, failed, step,
+// compiled (crates so far) and, after a failure, log (the last lines). The running site answers it as any other path.
 const StatusPath = "/.vibechat/build-status"
 
 // Run builds, serves and rebuilds until ctx ends.
@@ -274,7 +275,11 @@ func (l *loop) status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("cache-control", "no-store")
 	if r.URL.Path == StatusPath {
 		w.Header().Set("content-type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"building": building || failed == "", "failed": failed != "", "step": step, "compiled": compiled})
+		out := map[string]any{"building": building || failed == "", "failed": failed != "", "step": step, "compiled": compiled}
+		if failed != "" {
+			out["log"] = tailLines(failed, 30) // the Studio card shows the end of the build log
+		}
+		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
 	if failed != "" {
