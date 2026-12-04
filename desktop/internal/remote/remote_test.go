@@ -62,6 +62,24 @@ func fakeServer(t *testing.T, minClient, previewPort int, legacy303 bool) *httpt
 		_, _ = io.WriteString(w, testZip)
 	})
 	// The admin key handoff (a 0.2.17 server): Bearer only, the line and a newline, its sha256.
+	mux.HandleFunc("POST /runtime/v1/host/update", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testToken {
+			writeJSON(w, 401, map[string]string{"error": "Bearer only"})
+			return
+		}
+		if r.URL.RawQuery != "" {
+			writeJSON(w, 400, map[string]string{"error": "this route takes no arguments"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"state": "requested", "current": "0.1.4", "requestedAt": time.Now().UnixMilli(), "at": time.Now().UTC().Format(time.RFC3339)})
+	})
+	mux.HandleFunc("GET /runtime/v1/host/update/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testToken {
+			writeJSON(w, 401, map[string]string{"error": "Bearer only"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"state": "up_to_date", "current": "0.1.4", "latest": "v0.1.4", "at": time.Now().UTC().Format(time.RFC3339)})
+	})
 	mux.HandleFunc("PUT /runtime/v1/host/admin-key", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testToken {
 			writeJSON(w, 401, map[string]string{"error": "Bearer only"})

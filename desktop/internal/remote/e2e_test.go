@@ -17,7 +17,7 @@ import (
 // TestE2E runs the desktop connection against a real vibechat-server .deb on Debian 13 behind a real sshd
 // (scripts/ci-remote-e2e.sh): the tunnel user from the Studio's setup lines, trust on first use, Bearer → ticket,
 // the window's sign-in through the local proxy, the seam, the desktop routes, the preview gateway on its own port,
-// a strict pin after reconnect, a changed host key refused, and permitopen holding.
+// a strict pin after reconnect, a changed host key refused, permitopen holding, and Update now completing (same-version no-op).
 //
 //	VIBECHAT_E2E_SSH=<ip>:22 VIBECHAT_E2E_SSH_KEY=<private key file> VIBECHAT_E2E_TOKEN_FILE=<file>
 //	VIBECHAT_E2E_HOST_FP=SHA256:… go test -tags e2e -run TestE2E ./internal/remote
@@ -88,6 +88,26 @@ func TestE2E(t *testing.T) {
 	if code, body := getJSON(t, b, "GET", origin+"/runtime/v1/desktop/connection", nil); code != 200 || body["mode"] != "remote" {
 		t.Fatalf("desktop connection: %d %v", code, body)
 	}
+	// Update now (ADR 0007): the official updater, same-version no-op, through the path unit.
+	st, code, err := m.UpdateNow(ctx)
+	if err != nil || !st.Supported {
+		t.Fatalf("update now: %+v %d %v", st, code, err)
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		st, code, err = m.UpdateStatus(ctx)
+		if err == nil && (st.State == "up_to_date" || st.State == "installed") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("update now did not finish: %+v %d %v", st, code, err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if st.State == "failed" {
+		t.Fatalf("update now failed: %+v", st)
+	}
+	t.Logf("update now finished: state=%s current=%s latest=%s", st.State, st.Current, st.Latest)
 	// The preview gateway through the forward, on the same port: an unknown project is 404. (A local run with the
 	// server on this machine cannot forward its own port: VIBECHAT_E2E_NO_PREVIEW=1.)
 	if os.Getenv("VIBECHAT_E2E_NO_PREVIEW") == "" {

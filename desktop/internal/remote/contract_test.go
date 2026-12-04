@@ -28,7 +28,7 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Desktop) != 11 || s.TunnelUser != "vibechat-tunnel" {
+	if len(s.Desktop) != 13 || s.TunnelUser != "vibechat-tunnel" {
 		t.Fatalf("desktop %v, tunnel user %q", s.Desktop, s.TunnelUser)
 	}
 	m, err := remote.New(remote.Options{DataDir: t.TempDir(), Creds: &remote.MemCreds{}, Prefix: s.Prefix})
@@ -37,7 +37,7 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	}
 	var keys []string
 	for _, r := range s.Desktop {
-		known := []string{m.DesktopPath(), m.ProvisionPath(), m.ArchivePath(), m.ReportPath(), m.AdminKeyPath(), m.AdminKeyCheckPath(), m.AdminKeyExportPath()}
+		known := []string{m.DesktopPath(), m.ProvisionPath(), m.ArchivePath(), m.ReportPath(), m.AdminKeyPath(), m.AdminKeyCheckPath(), m.AdminKeyExportPath(), m.UpdatePath()}
 		if p := s.Prefix + r.Path; !slices.Contains(known, p) {
 			t.Errorf("%s: remote answers %v", r.Key(), known)
 		}
@@ -45,8 +45,8 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	}
 	slices.Sort(keys)
 	want := []string{"DELETE /desktop/connection", "GET /desktop/admin-key", "GET /desktop/connection", "GET /desktop/provision",
-		"POST /desktop/admin-key", "POST /desktop/admin-key/check", "POST /desktop/admin-key/export", "POST /desktop/archive",
-		"POST /desktop/provision", "POST /desktop/report", "PUT /desktop/connection"}
+		"GET /desktop/update", "POST /desktop/admin-key", "POST /desktop/admin-key/check", "POST /desktop/admin-key/export", "POST /desktop/archive",
+		"POST /desktop/provision", "POST /desktop/report", "POST /desktop/update", "PUT /desktop/connection"}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("routes %v", keys)
 	}
@@ -67,6 +67,9 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	}
 	if !reflect.DeepEqual(jsonFields(remote.AdminKey{}), s.DesktopAdminKey) || !reflect.DeepEqual(jsonFields(remote.AdminKeyExport{}), s.DesktopAdminKeyExport) {
 		t.Errorf("remote.AdminKey %v / AdminKeyExport %v, contract %v / %v", jsonFields(remote.AdminKey{}), jsonFields(remote.AdminKeyExport{}), s.DesktopAdminKey, s.DesktopAdminKeyExport)
+	}
+	if !reflect.DeepEqual(jsonFields(remote.Update{}), s.DesktopUpdate) {
+		t.Errorf("remote.Update fields %v, contract %v", jsonFields(remote.Update{}), s.DesktopUpdate)
 	}
 	if fields := jsonFields(remote.Connection{}); !reflect.DeepEqual(fields, s.DesktopConnection) {
 		t.Errorf("remote.Connection fields %v, contract %v", fields, s.DesktopConnection)

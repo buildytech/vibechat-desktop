@@ -133,6 +133,9 @@ type Manager struct {
 	provRunning bool
 	// provisionConfirm replaces the lockdown confirmation (tests: a missing confirmation).
 	provisionConfirm func(context.Context) error
+
+	lastUpdate    Update
+	updateResumed string // server version already signed in after an official install
 }
 
 // New loads the saved server.
@@ -502,7 +505,7 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 			m.serveAdminKey(w, r)
 			return
 		}
-		if r.URL.Path == m.ReportPath() {
+		if m.isUpdatePath(r.URL.Path) || r.URL.Path == m.ReportPath() {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "connect to the server first"})
 			return
 		}
@@ -513,7 +516,7 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 // serveLocal is the proxy's local part: the connection, archive, report and admin key routes for a window signed in to
 // the server (its session cookie, checked by the server), from the proxy's own origin.
 func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) {
+	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) {
 		return false
 	}
 	m.mu.Lock()
@@ -523,7 +526,10 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request"})
 		return true
 	}
-	if s == nil || !m.signedIn(r, s) {
+	_, inFlight := m.updateFlight()
+	// During an official install the server restarts and signedIn cannot reach it; the window still has its cookie.
+	signed := s != nil && m.signedIn(r, s)
+	if s == nil || (!signed && !(m.isUpdatePath(r.URL.Path) && inFlight && r.Header.Get("Cookie") != "")) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in again from the VibeChat app"})
 		return true
 	}
@@ -536,6 +542,9 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	case m.isAdminKeyPath(r.URL.Path):
 		m.serveAdminKey(w, r)
+		return true
+	case m.isUpdatePath(r.URL.Path):
+		m.serveUpdate(w, r)
 		return true
 	}
 	m.serveDesktop(w, r)
