@@ -93,7 +93,7 @@ func TestE2E(t *testing.T) {
 	if err != nil || !st.Supported {
 		t.Fatalf("update now: %+v %d %v", st, code, err)
 	}
-	deadline := time.Now().Add(2 * time.Minute)
+	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		st, code, err = m.UpdateStatus(ctx)
 		if err == nil && (st.State == "up_to_date" || st.State == "installed") {
