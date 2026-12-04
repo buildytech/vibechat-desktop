@@ -30,6 +30,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/hostwire"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/preview"
+	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
@@ -187,6 +188,15 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		log.Printf("WARNING: project tools run with a clean environment only, not isolated from the data folder: %v", err)
 	default:
 		log.Printf("project tools: %s", mode)
+	}
+	// Rust projects (ADR 0005): the pinned toolchain's bin folders on PATH and the shared CARGO_HOME, so the agent's
+	// shell (the bridge inherits this environment) runs cargo offline against the crates the host fetched.
+	if cache := isolate.RustCache(); cache != "" {
+		_ = os.Setenv("PATH", rustinstall.ServerPath(cache, os.Getenv("PATH")))
+		for _, kv := range rustinstall.AgentEnv(cache) {
+			k, v, _ := strings.Cut(kv, "=")
+			_ = os.Setenv(k, v)
+		}
 	}
 	// The container has Bun only: node → bun, so the checks' `#!/usr/bin/env node` tools run (agent and Studio).
 	if node, err := sandbox.EnsureNode(exec.LookPath); err != nil {

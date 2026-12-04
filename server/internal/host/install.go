@@ -12,8 +12,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/buildytech/vibechat-desktop/internal/rustpin"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
+	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
 
@@ -27,6 +29,15 @@ func InstallDeps(ctx context.Context, dir string, tpl templates.Profile, log fun
 	if tpl.Install[0] == "bun" {
 		if err := checkBun(ctx, dir, log); err != nil {
 			return err
+		}
+	}
+	if tpl.Tool == "cargo" {
+		// The toolchain arrives with the first Rust project (ADR 0005); rustc links with the system's cc.
+		if err := EnsureRust(ctx, log); err != nil {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(dir, "Cargo.toml")); err != nil {
+			return nil // nothing to fetch yet (an empty worktree)
 		}
 	}
 	if tpl.Tool == "go" {
@@ -53,10 +64,34 @@ func InstallDeps(ctx context.Context, dir string, tpl templates.Profile, log fun
 	return err
 }
 
+// EnsureRust installs the pinned Rust toolchain on first use (the server user's Rust cache, unless the system install
+// of `sudo vibechat-server ensure-rust` is current) and checks the C compiler. A variable for tests.
+var EnsureRust = func(ctx context.Context, log func(string)) error {
+	rel, ok := rustinstall.Pinned()
+	if !ok {
+		return fmt.Errorf("Rust projects run on Linux amd64 or arm64 servers only")
+	}
+	cache := isolate.RustCache()
+	if cache == "" {
+		return fmt.Errorf("Rust projects need a home folder for the Rust cache")
+	}
+	if root := rustinstall.Root(rel, isolate.RustUserRoot(cache)); root != rustpin.Dir {
+		msg, err := rustinstall.Ensure(ctx, root, rel, nil, log)
+		if err != nil {
+			return fmt.Errorf("could not install Rust %s: %v", rel.Toolchain, err)
+		}
+		if log != nil {
+			log(msg)
+		}
+	}
+	_, err := rustinstall.CC(nil)
+	return err
+}
+
 // toolSpec is the jail of one of the template's tool runs: the runner's own folders and settings (the Go caches),
 // and for Bun its install cache.
 func toolSpec(tpl templates.Profile) isolate.Spec {
-	s := isolate.Spec{Writable: append([]string{}, tpl.Writable...), Env: append([]string{}, tpl.Env...)}
+	s := isolate.Spec{Writable: append([]string{}, tpl.Writable...), Env: append([]string{}, tpl.Env...), ReadOnly: append([]string{}, tpl.ReadOnly...)}
 	if tpl.Tool == "bun" || (tpl.Tool == "" && len(tpl.Install) > 0 && tpl.Install[0] == "bun") {
 		b := installSpec()
 		s.Writable, s.Env = append(s.Writable, b.Writable...), append(s.Env, b.Env...)

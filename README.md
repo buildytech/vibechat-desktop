@@ -112,8 +112,10 @@ on Linux. `vibechat --version` prints the version. Releases are built by CI from
 ### Live preview
 
 - Play starts the project's dev server (`bun x vite --host 127.0.0.1 --port <port> --strictPort`; a Go templ project:
-  `vibechat-server go-dev --port <port>`, templ generate + go build, rebuild on change, ready on `/healthz`) in its own process
-  group, after the host-side `bun install` (`go mod download`). Stop, deleting the project and stopping the server stop the whole group.
+  `vibechat-server go-dev --port <port>`, templ generate + go build, rebuild on change, ready on `/healthz`; a Cargo
+  project: `vibechat-server cargo-dev --port <port>`, a build status page while `cargo build` runs, then `cargo run`,
+  rebuild on a Rust change, templates from disk, [ADR 0005](docs/adr/0005-cargo-runner.md)) in its own process
+  group, after the host-side `bun install` (`go mod download`, `cargo fetch`). Stop, deleting the project and stopping the server stop the whole group.
 - The Studio iframe opens the preview gateway, `http://<projectId>.preview.localhost:18121/` (`server/internal/preview`,
   forwarded by the app through the tunnel; on macOS a local port per project), never the dev server directly. The host mints a one-time grant (`?__buildy_grant=…`, 60 s); the proxy also lets through
   requests with its session cookie or that the browser marks as coming from the preview itself (Sec-Fetch-Site
@@ -279,7 +281,8 @@ the IPv4 addresses (/32) of these names, plus DNS to the bridge's dnsmasq:
 `authentication.cursor.sh`, `prod.authentication.cursor.sh` (Cursor's list, cursor.com/docs/enterprise/network-configuration),
 `registry.npmjs.org`, `bun.sh`, and GitHub for Bun / server updates (`github.com`, `api.github.com`,
 `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`), and Go
-(`proxy.golang.org`, `storage.googleapis.com` where the proxy redirects module ZIPs, `sum.golang.org`, `dl.google.com`). The host resolves the
+(`proxy.golang.org`, `storage.googleapis.com` where the proxy redirects module ZIPs, `sum.golang.org`, `dl.google.com`), and Rust
+(`static.rust-lang.org`, `crates.io`, `index.crates.io`, `static.crates.io`). The host resolves the
 names (`/usr/local/sbin/vibechat-egress`, `vibechat-egress.timer` every 10 min), keeps the union with the previous run
 (CDN rotation; an empty resolution keeps the old ACL) and pins the answers in the container's `/etc/hosts`.
 DNS caveats: the rule is by IP, so another site on the same CDN address is reachable too; a name whose addresses change
@@ -351,6 +354,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0002](docs/adr/0002-coding-agent-adapters.md): coding-agent adapters, the contour (Cursor SDK or Pi).
 - [ADR 0003](docs/adr/0003-editions.md): editions and profiles, the cloud (cell) mode, `edition.json` (proposed shape, not implemented yet).
 - [ADR 0004](docs/adr/0004-licenses-security-deploy.md): license tiers (regular, extended) and the signed license file, security levels, configuration layers, deploy through a template repository and CI, updates.
+- [ADR 0005](docs/adr/0005-cargo-runner.md): Rust projects imported as a ZIP: the cargo runner, lazy `ensure-rust`, egress, caches, the build status preview.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License

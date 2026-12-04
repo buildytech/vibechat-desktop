@@ -36,7 +36,7 @@ type importAdapter interface {
 }
 
 // importAdapters is the registry, in detection order.
-var importAdapters = []importAdapter{viteAdapter{"svelte"}, viteAdapter{"react"}, templAdapter{}}
+var importAdapters = []importAdapter{viteAdapter{"svelte"}, viteAdapter{"react"}, templAdapter{}, rustAdapter{}}
 
 // phpFlightPlan: the next adapter (not part of this build). framework "php-flight" (Flight or Slim 4 on PHP 8.x):
 // Detect composer.json + public/index.php; Validate composer.json against an allowlist of packages from the
@@ -109,7 +109,7 @@ func selectImportAdapter(in *importInput) (importAdapter, error) {
 		_, err := validateVite(in.by)
 		return nil, err
 	}
-	return nil, importFail(http.StatusBadRequest, "ui8kit.config.json is required (or go.mod of a Go templ project)")
+	return nil, importFail(http.StatusBadRequest, "ui8kit.config.json is required (or go.mod of a Go templ project, or Cargo.toml of a Rust project)")
 }
 
 // importLayers counts the ZIP's files per layer: core (the same bytes as the template's file at that path), data

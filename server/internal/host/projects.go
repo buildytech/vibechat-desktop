@@ -41,6 +41,9 @@ func (h *Host) template(id string) (templates.Profile, bool) {
 func (h *Host) listTemplates(w http.ResponseWriter, _ *http.Request, _ Params) {
 	out := make([]templates.Profile, 0, len(h.opts.Templates))
 	for _, t := range h.opts.Templates {
+		if t.Hidden {
+			continue // reached by import only (the Rust profile)
+		}
 		t.Enabled = t.Enabled && h.hasTool("git")
 		out = append(out, t)
 	}
@@ -137,7 +140,7 @@ func (h *Host) createProject(w http.ResponseWriter, r *http.Request, _ Params) {
 		tid = h.opts.Templates[0].ID
 	}
 	tpl, ok := h.template(tid)
-	if !ok || !tpl.Enabled {
+	if !ok || !tpl.Enabled || tpl.Hidden {
 		WriteError(w, http.StatusBadRequest, "Unknown template: "+tid)
 		return
 	}

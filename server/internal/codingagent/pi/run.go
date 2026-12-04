@@ -14,6 +14,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
+	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 )
 
 // args is Pi's command line for a run. Nothing project-local is trusted or loaded (extensions, skills, prompt
@@ -180,12 +181,17 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 		return err
 	}
 	gitRO, gitRW, gitLocked := gitMounts(r.s.cwd)
+	// Rust projects (ADR 0005): cargo offline against the toolchain and the crates the host fetched, read-only.
+	var rustRO, rustEnv []string
+	if cache := isolate.RustCache(); cache != "" {
+		rustRO, rustEnv = rustinstall.AgentReadPaths(cache), rustinstall.AgentEnv(cache)
+	}
 
 	in := a.o.Install
 	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID)...)
 	full, env, _, err := isolate.Command(argv, isolate.Spec{
 		Dir: r.s.cwd, Writable: append([]string{agentDir, sessionDir}, gitRW...), RequireJail: true, NoNet: true,
-		ReadOnly: append([]string{in.Dir, filepath.Dir(in.Node), binDir}, gitRO...),
+		ReadOnly: append(append([]string{in.Dir, filepath.Dir(in.Node), binDir}, gitRO...), rustRO...),
 		// Pi writes its own bookkeeping in the agent folder, but the settings (which shell it starts) and the models
 		// are read-only: the agent cannot take its shell wrapper away.
 		Binds: append([]isolate.Bind{{Src: gwDir, Dst: jailSockDir},
@@ -196,7 +202,7 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 			"VIBECHAT_GW_SOCK=" + jailSockDir + "/gw.sock", "VIBECHAT_GW_PORT=" + relayPort,
 			// Everything is on loopback: a proxy of the server's environment must not be asked for it.
 			"NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost",
-		}, gitEnv...),
+		}, append(gitEnv, rustEnv...)...),
 	})
 	if err != nil {
 		return err

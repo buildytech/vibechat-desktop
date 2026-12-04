@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"testing/fstest"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
+	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
 
@@ -54,9 +56,46 @@ func runners() map[string]templates.Profile {
 			Dev:     []string{"{self}", "go-dev", "--port", "{port}"},
 			Build:   []string{"go", "build", "-o", ".vibechat/bin/site", "./cmd/site"},
 		},
+		// cargo (ADR 0005): any Cargo project (imported as a ZIP into Empty). The toolchain is installed on first use
+		// (host.InstallDeps); crates come from crates.io into the shared CARGO_HOME; target/ stays in the project. The
+		// dev loop is the server's own `cargo-dev` (cargo build, then cargo run with PORT; a status page while it
+		// compiles; rebuilt when Rust sources or manifests change).
+		"cargo": cargoRunner(),
 		// none: a blank workspace (no project files). Enabled, but install and the dev server do not run.
 		"none": {Runner: "none"},
 	}
+}
+
+// cargoRunner is the cargo run profile: the toolchain roots (system, then the server's own) read-only, their bin
+// folders first on PATH, the shared CARGO_HOME read-write.
+func cargoRunner() templates.Profile {
+	p := templates.Profile{
+		Runner: "cargo", Tool: "cargo",
+		Install: []string{"cargo", "fetch"},
+		Dev:     []string{"{self}", "cargo-dev", "--port", "{port}"},
+		Build:   []string{"cargo", "build", "--release"},
+	}
+	cache := isolate.RustCache()
+	if cache == "" {
+		return p
+	}
+	var roots, bins []string
+	if rel, ok := rustinstall.Pinned(); ok {
+		for _, r := range rustinstall.Roots(isolate.RustUserRoot(cache)) {
+			roots, bins = append(roots, r), append(bins, rustinstall.Bin(r, rel))
+		}
+	}
+	p.Env, p.Writable, p.ReadOnly = isolate.RustEnv(cache, bins), []string{isolate.CargoHome(cache)}, roots
+	return p
+}
+
+// rustProfile is the host's own Rust profile (not in the templates catalog): the template of Cargo projects imported
+// into Empty. No files (the ZIP is the project), not in the picker.
+func rustProfile(r templates.Profile) templates.Profile {
+	r.ID, r.Name, r.Stack, r.Hidden, r.Enabled = "rust", "Rust (Cargo)", "Rust · Cargo", true, true
+	r.Description = "A Cargo project imported as a ZIP: cargo build, cargo run with PORT for the preview."
+	r.Files = fstest.MapFS{}
+	return r
 }
 
 func sub(f fs.FS, dir string) fs.FS {
@@ -74,7 +113,17 @@ func Templates() []templates.Profile {
 	if err != nil {
 		panic(err)
 	}
-	return ts
+	return withBuiltins(ts)
+}
+
+// withBuiltins adds the host's own profiles the catalog does not have (a catalog entry with the same id wins).
+func withBuiltins(ts []templates.Profile) []templates.Profile {
+	for _, t := range ts {
+		if t.Is("rust") {
+			return ts
+		}
+	}
+	return append(ts, rustProfile(runners()["cargo"]))
 }
 
 func templatesFrom(raw []byte, files fs.FS, root string) ([]templates.Profile, error) {
@@ -123,7 +172,7 @@ func templatesFrom(raw []byte, files fs.FS, root string) ([]templates.Profile, e
 		}
 		if r, ok := run[t.Runner]; ok {
 			p.Enabled = true
-			p.Runner, p.Tool, p.Env, p.Writable = r.Runner, r.Tool, r.Env, r.Writable
+			p.Runner, p.Tool, p.Env, p.Writable, p.ReadOnly = r.Runner, r.Tool, r.Env, r.Writable, r.ReadOnly
 			p.Install, p.Dev, p.DevEnv, p.Build = r.Install, r.Dev, r.DevEnv, r.Build
 		}
 		out = append(out, p)

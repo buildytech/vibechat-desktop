@@ -26,6 +26,9 @@ func TestTemplatesInstallE2E(t *testing.T) {
 	}
 	for _, tpl := range Templates() {
 		t.Run(tpl.ID, func(t *testing.T) {
+			if tpl.Hidden {
+				t.Skip("a hidden profile (reached by import only)")
+			}
 			if tpl.Layer != nil && os.Getenv("VIBECHAT_E2E_GO") != "1" {
 				t.Skip("a Go layer template: set VIBECHAT_E2E_GO=1 (needs the pinned Go and network)")
 			}

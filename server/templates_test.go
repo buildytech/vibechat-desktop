@@ -26,6 +26,13 @@ func TestTemplatesEmbedded(t *testing.T) {
 			}
 			continue
 		}
+		if p.Hidden {
+			// The built-in Rust profile (ADR 0005): reached by a Cargo import only, no files of its own.
+			if p.ID != "rust" || p.Runner != "cargo" || p.Tool != "cargo" || !p.Enabled || len(p.Dev) == 0 || len(p.Build) == 0 {
+				t.Errorf("rust: unexpected hidden profile %+v", p)
+			}
+			continue
+		}
 		if p.Layer != nil {
 			// The Go starter (templates ADR 0004): a pinned layer, fetched on first use; the same commit as BuildY
 			// Chat's registry/templ snapshot.

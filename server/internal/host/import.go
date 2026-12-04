@@ -20,8 +20,9 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
 
-// Import ZIP (POST /projects/:id/import.zip): a BuildY Chat pack, a UI8Kit svelte/react project or a Go templ
-// project (fastygo/starter), only into a workspace with no files except .git. This file is the one place of the
+// Import ZIP (POST /projects/:id/import.zip): a BuildY Chat pack, a UI8Kit svelte/react project, a Go templ
+// project (fastygo/starter) or a Cargo project (ADR 0005), only into a workspace with no files except .git. This
+// file is the one place of the
 // checks every framework shares (emptiness, the size limits, path safety, symbolic links, environment files,
 // executables, binaries) and the flow; import_adapter.go is the adapter registry, and each framework adapter adds its
 // own checks, fills its core (tooling) from the template and verifies the result. docs/adr/0001-import-adapters-and-go-runner.md.
@@ -87,7 +88,11 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	h.resetSetup(p.ID)
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	limit := 10 * time.Minute
+	if im.Template.Tool == "cargo" {
+		limit = 30 * time.Minute // the toolchain on first use, then a cold build of every crate
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	if err := InstallDeps(ctx, p.Path, im.Template, h.opts.Log); err != nil {
 		WriteError(w, http.StatusInternalServerError, "Imported, but installing dependencies failed: "+err.Error())

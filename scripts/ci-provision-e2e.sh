@@ -99,6 +99,7 @@ grep -qE '^ok +sandbox .*\(bridge release ' <<<"$doc" || fail "doctor: sandbox o
 grep -qE '^ok +tools +.* bwrap ' <<<"$doc" || fail "doctor: project tools are not isolated from the data folder"
 [ "$(ct readlink /var/lib/vibechat/.bun/bin/node)" = bun ] || fail "no node → bun in the container"
 ct dpkg-query -W -f '${Status}' unattended-upgrades | grep -q 'install ok installed' || fail "no unattended-upgrades in the container"
+ct sh -c 'command -v cc' >/dev/null || fail "no C compiler in the container (Rust projects, ADR 0005)"
 [ "$(in_vm incus config get "$c" snapshots.schedule)" = @daily ] && [ "$(in_vm incus config get "$c" snapshots.expiry)" = 7d ] || fail "snapshot schedule"
 [ -n "$(in_vm swapon --noheadings --show=NAME)" ] || fail "no swap on the host"
 in_vm systemctl is-active -q vibechat-host-firewall.service || fail "the host firewall is not active"

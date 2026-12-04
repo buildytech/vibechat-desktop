@@ -38,6 +38,10 @@ depends:
   - git
 recommends:
   - bubblewrap
+  # Cargo projects (ADR 0005): the linker and C build scripts (bundled SQLite). An update by dpkg -i does not pull
+  # these in: `sudo vibechat-server ensure-rust` does.
+  - gcc
+  - libc6-dev
 
 scripts:
   postinstall: "./build/linux/server/postinstall.sh"

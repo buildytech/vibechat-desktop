@@ -19,6 +19,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/hostwire"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
+	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 )
 
 // check is one doctor line.
@@ -83,6 +84,7 @@ func doctor(p paths, listen string, out io.Writer) int {
 		}
 	}
 	cs = append(cs, goCheck(p))
+	cs = append(cs, rustChecks()...)
 	code := 0
 	for _, c := range cs {
 		fmt.Fprintf(out, "%-4s %-11s %s\n", c.level, c.name, c.detail)
@@ -107,6 +109,28 @@ func goCheck(p paths) check {
 		return warn("go", path+" is "+have+", this release pins go"+gopin.Version+" (`sudo vibechat-server ensure-go`)")
 	}
 	return ok("go", path+" "+have)
+}
+
+// rustChecks: the pinned Rust of Cargo projects (ADR 0005; installed on a project's first use when missing) and
+// the C compiler their build scripts and linking need (only root installs it: `sudo vibechat-server ensure-rust`).
+func rustChecks() []check {
+	var cs []check
+	rel, ok1 := rustinstall.Pinned()
+	if !ok1 {
+		return []check{warn("rust", "no pinned Rust for "+runtime.GOOS+"/"+runtime.GOARCH)}
+	}
+	root := rustinstall.Root(rel, isolate.RustUserRoot(isolate.RustCache()))
+	if v := rustinstall.Installed(root, rel); v == rel.Toolchain {
+		cs = append(cs, ok("rust", root+" rustc "+v))
+	} else {
+		cs = append(cs, ok("rust", "Rust "+rel.Toolchain+" not installed yet: the first Cargo project installs it (or `sudo vibechat-server ensure-rust`)"))
+	}
+	if path, err := rustinstall.CC(exec.LookPath); err != nil {
+		cs = append(cs, warn("cc", err.Error()))
+	} else {
+		cs = append(cs, ok("cc", path+" (Cargo projects link and build C code with it)"))
+	}
+	return cs
 }
 
 // lookTool finds a project tool the way the service does: its PATH starts with <data>/.bun/bin (where the setup

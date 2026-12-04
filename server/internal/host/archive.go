@@ -65,6 +65,9 @@ func (e *archiveError) Error() string { return e.msg }
 func archiveFiles(root string) ([]archiveFile, int64, error) {
 	var out []archiveFile
 	var total int64
+	// A Cargo project's build folder (target/ at the root, gigabytes of build output) stays out.
+	_, cargoErr := os.Stat(filepath.Join(root, "Cargo.toml"))
+	cargo := cargoErr == nil
 	err := filepath.WalkDir(root, func(abs string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if abs == root {
@@ -84,7 +87,7 @@ func archiveFiles(root string) ([]archiveFile, int64, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if archiveSkipDirs[d.Name()] || archiveSkipPaths[rel] {
+			if archiveSkipDirs[d.Name()] || archiveSkipPaths[rel] || (cargo && rel == "target") {
 				return filepath.SkipDir
 			}
 			return nil

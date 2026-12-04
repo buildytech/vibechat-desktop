@@ -17,7 +17,9 @@ import (
 
 	"github.com/buildytech/vibechat-desktop/server/internal/bridge"
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
+	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
+	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 )
 
@@ -473,6 +475,10 @@ func RuntimeReadPaths(lookPath func(string) (string, error)) []string {
 			seen[dir] = true
 			out = append(out, dir)
 		}
+	}
+	// Rust projects (ADR 0005): the toolchain and the shared CARGO_HOME, read-only, once they exist.
+	if cache := isolate.RustCache(); cache != "" && runtime.GOOS == "linux" {
+		out = append(out, rustinstall.AgentReadPaths(cache)...)
 	}
 	return out
 }

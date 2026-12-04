@@ -357,3 +357,39 @@ func Command(argv []string, s Spec) (out []string, env []string, mode string, er
 	a = append(a, "--chdir", dir, "--")
 	return append(a, argv...), env, mode, nil
 }
+
+// RustCache is the Rust folder of the server user (VIBECHAT_RUST_CACHE, else ~/.cache/vibechat-rust): the toolchain
+// the server installs on first use (toolchain/, a rustup home, read-only in the jail) and the shared CARGO_HOME
+// (cargo/: the registry index, crate downloads and git checkouts of every Rust project, read-write in the jail). Each
+// project keeps its own target/ in the project folder. ADR 0005.
+func RustCache() string {
+	if d := os.Getenv("VIBECHAT_RUST_CACHE"); d != "" {
+		return d
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".cache", "vibechat-rust")
+}
+
+// CargoHome is the shared CARGO_HOME under cache.
+func CargoHome(cache string) string { return filepath.Join(cache, "cargo") }
+
+// RustUserRoot is the server's own toolchain install (a rustup home) under cache.
+func RustUserRoot(cache string) string { return filepath.Join(cache, "toolchain") }
+
+// RustEnv is the environment of a Cargo tool run: the shared CARGO_HOME, the toolchain's bin folders first on PATH
+// (bins: the pinned toolchain's own cargo and rustc, not rustup's proxies, so rust-toolchain.toml cannot make the tool
+// download another toolchain), plain output, and VIBECHAT_RUST_CACHE so `vibechat-server cargo-dev` in the jail finds
+// the build lock.
+func RustEnv(cache string, bins []string) []string {
+	path := strings.Join(append(append([]string{}, bins...), os.Getenv("PATH")), string(os.PathListSeparator))
+	return []string{
+		"VIBECHAT_RUST_CACHE=" + cache,
+		"CARGO_HOME=" + CargoHome(cache),
+		"PATH=" + path,
+		"CARGO_TERM_COLOR=never",
+		"CARGO_TERM_PROGRESS_WHEN=never",
+	}
+}

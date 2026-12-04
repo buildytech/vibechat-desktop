@@ -120,7 +120,7 @@ func (h *Host) landRun(ctx context.Context, p store.Project, s store.Session, ti
 	}
 	changed := gitx.Changed(ctx, p.Path, before, after)
 	for _, f := range changed {
-		if f == "package.json" || strings.HasSuffix(f, "bun.lock") {
+		if f == "package.json" || strings.HasSuffix(f, "bun.lock") || f == "Cargo.toml" || f == "Cargo.lock" {
 			if tpl, ok := h.template(p.TemplateID); ok && len(tpl.Install) > 0 {
 				if err := InstallDeps(ctx, p.Path, tpl, h.opts.Log); err != nil {
 					h.opts.Log("reinstall after agent change: " + err.Error())

@@ -35,9 +35,13 @@ type Profile struct {
 	// Runner is the templates.json runner (vite-bun, go-templ, none); Tool the program it needs on PATH (bun, go).
 	Runner string `json:"-"`
 	Tool   string `json:"-"`
-	// Env and Writable are what every tool run of this runner gets in its jail (the Go caches and settings).
+	// Env and Writable are what every tool run of this runner gets in its jail (the Go caches and settings);
+	// ReadOnly are folders bound read-only (the Rust toolchain, which lives in the hidden data folder).
 	Env      []string `json:"-"`
 	Writable []string `json:"-"`
+	ReadOnly []string `json:"-"`
+	// Hidden is a host profile that is not in the picker: projects reach it by import only (Rust, ADR 0005).
+	Hidden bool `json:"-"`
 	// Layer is set for a layer template (layer.json): Files is then its checked tree, fetched on first use.
 	Layer *Layer `json:"-"`
 }
@@ -82,6 +86,9 @@ const gitignore = "node_modules/\ndist/\ncoverage/\n.env\n*.log\n.vite/\n"
 
 // GoIgnore is the folder the Go runner builds and keeps its dev data in (the binary, PocketBase's pb_data).
 const GoIgnore = ".vibechat/"
+
+// CargoIgnore is Cargo's build folder (per project; never committed, never in the ZIP).
+const CargoIgnore = "target/"
 
 // Scaffold copies p into dst (which must not exist) and commits it as the project's first commit. Starters also get a .gitignore; a blank template (no package.json) stays at zero files, with an empty commit.
 func Scaffold(ctx context.Context, p Profile, dst string) error {

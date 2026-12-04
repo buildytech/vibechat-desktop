@@ -41,6 +41,8 @@ func (h *Host) noPreview(w http.ResponseWriter, tool string) bool {
 		return true
 	}
 	switch {
+	case tool == "cargo":
+		// The Rust toolchain is installed by the project's setup on first use (ADR 0005); waitSetup reports it.
 	case tool == "go" && !h.hasTool("go"):
 		WriteError(w, http.StatusServiceUnavailable, "Live preview of a Go project needs Go on the server: run `sudo vibechat-server ensure-go`")
 		return true

@@ -82,7 +82,8 @@ const (
 // DefaultDomains is the egress allowlist: Cursor (api.cursor.com, the SDK's public API the bridge calls for Me,
 // ListModels and agent create, which is not on Cursor's network page; then the agent's API hosts from
 // cursor.com/docs/enterprise/network-configuration; no wildcards), npm (registry), Bun and GitHub (Bun releases, git over https, vibechat-server
-// updates from GitHub releases), Go (internal/gopin.Domains: modules, checksums, the toolchain) and Debian (the container's security updates over HTTPS). TCP 443 only.
+// updates from GitHub releases), Go (internal/gopin.Domains: modules, checksums, the toolchain), Rust
+// (internal/rustpin.Domains: the toolchain and crates.io) and Debian (the container's security updates over HTTPS). TCP 443 only.
 var DefaultDomains = []string{
 	// Cursor
 	"api.cursor.com",
@@ -101,6 +102,9 @@ var DefaultDomains = []string{
 	// Go (Go templ projects: the module proxy and the storage its module ZIPs redirect to, the checksum database,
 	// the toolchain for ensure-go)
 	"proxy.golang.org", "storage.googleapis.com", "sum.golang.org", "dl.google.com",
+	// Rust (Cargo projects, ADR 0005; internal/rustpin.Domains): rustup and the toolchain for ensure-rust, crates.io
+	// (the sparse index and the crate downloads)
+	"static.rust-lang.org", "crates.io", "index.crates.io", "static.crates.io",
 }
 
 // quote is a shell single-quoted word.
@@ -340,7 +344,7 @@ curl -fsSL --retry 3 -o "$work/go.tgz" "$GO_URL"
 echo "$GO_SHA  $work/go.tgz" | sha256sum -c --strict --quiet - || { echo "Go does not match its pinned SHA-256" >&2; exit 1; }
 ct() { incus exec "$C" -- "$@" </dev/null; }
 ct apt-get update -qq
-ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates unzip bubblewrap >/dev/null
+ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates unzip bubblewrap gcc libc6-dev >/dev/null
 # Debian over HTTPS (the egress allowlist is TCP 443 only), then security updates by themselves.
 ct sh -c 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i "s#http://deb.debian.org#https://deb.debian.org#g" "$f"; done; true'
 ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades >/dev/null
