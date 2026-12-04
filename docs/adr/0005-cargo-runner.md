@@ -72,11 +72,20 @@ with `cargo run` and `PORT`, `HOST=127.0.0.1`, `APP_ENV=local`, `APP_DEBUG=true`
 It polls the build inputs (`*.rs`, `*.toml`, `Cargo.lock`, `*.sql`; not `target/`, `.git`, templates or assets) and
 rebuilds on change; a failed rebuild keeps the previous site running.
 
-The preview gateway keeps `Host` as the loopback dev server (Vite checks it) and sets `X-Forwarded-Host` /
-`X-Forwarded-Proto` to the browser's origin (`<projectId>.preview.localhost:<port>`). It also rewrites that
-loopback origin in redirects and text bodies. Frameworks that emit absolute asset URLs (Laravel Rust's
-`vendor_asset`, which serves the committed `crates/ui/public/ui.css` at `/vendor/ui/ui.css`) then point at the
-gateway the Studio iframe can reach, not at `127.0.0.1:<devPort>`.
+Origin and security (v0.2.18). Every preview already has its own origin without a path prefix
+(`<projectId>.preview.localhost:<port>`, app served from `/`). For a Cargo project (`Profile.PublicOrigin`) the proxy
+forwards the origin the browser opened: `X-Forwarded-Host`, `X-Forwarded-Proto` (a TLS reverse proxy in front of the
+gateway wins) and `X-Forwarded-For`; `Host` stays the loopback dev server. `Origin`, the app's cookies and its own
+`X-Frame-Options` / CSP pass through unchanged (the proxy strips frame headers only for dev servers shown in the
+Studio iframe, like Vite). The site starts with `APP_URL=<preview origin>` and `TRUSTED_PROXIES=127.0.0.1` (the
+exact peer, never `*`), so Laravel Rust builds `vendor_asset()` URLs (`/vendor/ui/ui.css`) from the browser's host
+and accepts the forwarded headers only from the proxy. No `ASSET_URL` (no prefix). A starter that emits root-relative
+asset URLs works the same.
+
+Consequence: the Studio window and the preview are cross-site (desktop: `127.0.0.1:<port>` vs
+`<id>.preview.localhost:<port>`), so the app's `SameSite=Lax` session and CSRF cookies are not sent in the iframe and
+`X-Frame-Options: SAMEORIGIN` blocks it. The preview of a Cargo app opens in its own window (Preview toolbar, "open
+in a new window"), where `/admin` sign-in holds its session and POSTs pass CSRF (419 only without a token).
 
 ### 6. Templates from disk, no rebuild
 

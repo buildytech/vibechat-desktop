@@ -136,6 +136,8 @@ type server struct {
 	err      string
 	grants   map[string]time.Time
 	stopping bool
+	// publicOrigin: forward the browser's origin and keep the app's own security headers (templates.Profile).
+	publicOrigin bool
 }
 
 func (s *server) snapshot() host.PreviewStatus {
@@ -211,6 +213,7 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 	argv := templates.Expand(p.Dev, devPort, proxyPort)
 	var extra []string
 	for k, v := range p.DevEnv {
+		v = strings.ReplaceAll(v, "{origin}", origin)
 		extra = append(extra, k+"="+templates.Expand([]string{v}, devPort, proxyPort)[0])
 	}
 	extra = append(extra, "PORT="+strconv.Itoa(devPort))
@@ -235,7 +238,7 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 	s := &server{
 		id: id, cmd: cmd, done: make(chan struct{}), devPort: devPort, ln: ln, out: out,
 		origin: origin, session: randomHex(24), status: "starting",
-		grants: map[string]time.Time{},
+		grants: map[string]time.Time{}, publicOrigin: p.PublicOrigin,
 	}
 	s.handle = s.handler()
 	if ln != nil {
@@ -457,27 +460,23 @@ func (s *server) handler() http.Handler {
 	rp.Director = func(r *http.Request) {
 		pub := publicOrigin(r)
 		base(r)
-		// Vite (and others) check Host against 127.0.0.1; keep that. Laravel-style apps build
-		// absolute asset URLs from the request origin: tell them the browser's origin so CSS
-		// and redirects point at the preview gateway, not the unexposed dev port.
 		r.Host = target.Host
 		dropPreviewCookies(r)
+		if s.publicOrigin {
+			// The app sees the origin the browser opened: absolute URLs (vendor_asset) and its CSRF Origin check
+			// use it. X-Forwarded-For is added by the proxy; the app trusts only this loopback peer.
+			r.Header.Set("X-Forwarded-Host", strings.TrimPrefix(strings.TrimPrefix(pub, "https://"), "http://"))
+			r.Header.Set("X-Forwarded-Proto", publicScheme(pub))
+			return
+		}
 		if o := r.Header.Get("Origin"); o != "" {
 			r.Header.Set("Origin", target.Scheme+"://"+target.Host)
 		}
-		r.Header.Set("X-Forwarded-Host", strings.TrimPrefix(strings.TrimPrefix(pub, "https://"), "http://"))
-		r.Header.Set("X-Forwarded-Proto", publicScheme(pub))
-		r.Header.Del("Accept-Encoding")
-		*r = *r.WithContext(context.WithValue(r.Context(), publicOriginKey{}, pub))
 	}
-	rp.ModifyResponse = func(res *http.Response) error {
-		if err := allowFraming(res); err != nil {
-			return err
-		}
-		pub, _ := res.Request.Context().Value(publicOriginKey{}).(string)
-		backend := target.Scheme + "://" + target.Host
-		localhost := "http://localhost:" + strconv.Itoa(s.devPort)
-		return rewriteDevOrigin(res, pub, backend, localhost)
+	if !s.publicOrigin {
+		// Dev servers (Vite) are shown in the Studio iframe. An app that sets its own frame and cookie policy is not
+		// weakened: it opens in its own window (Preview > open in a new window).
+		rp.ModifyResponse = allowFraming
 	}
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("content-type", "text/html; charset=utf-8")

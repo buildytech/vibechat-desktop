@@ -40,6 +40,10 @@ type Profile struct {
 	Env      []string `json:"-"`
 	Writable []string `json:"-"`
 	ReadOnly []string `json:"-"`
+	// PublicOrigin marks an app that builds absolute URLs and checks Origin itself (Laravel Rust, ADR 0005): the
+	// preview proxy then forwards the browser's origin (Host as X-Forwarded-Host, scheme as X-Forwarded-Proto) and
+	// leaves Origin, the app's cookies and its frame headers alone. "{origin}" in DevEnv is the preview URL.
+	PublicOrigin bool `json:"-"`
 	// Hidden is a host profile that is not in the picker: projects reach it by import only (Rust, ADR 0005).
 	Hidden bool `json:"-"`
 	// Layer is set for a layer template (layer.json): Files is then its checked tree, fetched on first use.

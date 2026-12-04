@@ -73,7 +73,11 @@ func cargoRunner() templates.Profile {
 		Runner: "cargo", Tool: "cargo",
 		Install: []string{"cargo", "fetch"},
 		Dev:     []string{"{self}", "cargo-dev", "--port", "{port}"},
-		Build:   []string{"cargo", "build", "--release"},
+		// The site learns its public URL (it only serves that host in production) and trusts the preview proxy
+		// on loopback, exactly: never "*".
+		DevEnv:       map[string]string{"APP_URL": "{origin}", "TRUSTED_PROXIES": "127.0.0.1"},
+		Build:        []string{"cargo", "build", "--release"},
+		PublicOrigin: true,
 	}
 	cache := isolate.RustCache()
 	if cache == "" {
@@ -173,7 +177,7 @@ func templatesFrom(raw []byte, files fs.FS, root string) ([]templates.Profile, e
 		if r, ok := run[t.Runner]; ok {
 			p.Enabled = true
 			p.Runner, p.Tool, p.Env, p.Writable, p.ReadOnly = r.Runner, r.Tool, r.Env, r.Writable, r.ReadOnly
-			p.Install, p.Dev, p.DevEnv, p.Build = r.Install, r.Dev, r.DevEnv, r.Build
+			p.Install, p.Dev, p.DevEnv, p.Build, p.PublicOrigin = r.Install, r.Dev, r.DevEnv, r.Build, r.PublicOrigin
 		}
 		out = append(out, p)
 	}
