@@ -51,8 +51,9 @@ type Config struct {
 	InstanceID  string
 	PreviewPort int
 	Tickets     host.TicketIssuer
-	// Diagnostics and Bearer: see host.Options (server only); the admin key line lives in <DataDir>/admin-key.pub.
+	// Diagnostics, Updater and Bearer: see host.Options (server only); the admin key line lives in <DataDir>/admin-key.pub.
 	Diagnostics host.Diagnostics
+	Updater     host.Updater
 	Bearer      func(*http.Request) bool
 }
 
@@ -116,7 +117,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		Seam: seam, Version: appid.Version, Store: st, Agents: agents, Templates: assets.Templates(),
 		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
-		Diagnostics: c.Diagnostics, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
+		Diagnostics: c.Diagnostics, Updater: c.Updater, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
 	})
 	var once sync.Once
 	return h, func() {

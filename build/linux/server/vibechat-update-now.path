@@ -1,0 +1,11 @@
+# Watches the request file written by the vibechat-server service (the unprivileged user) and starts the existing
+# official-release updater (vibechat-update.service, root). The service user and the agents never gain sudo.
+[Unit]
+Description=On-demand official update of the BuildY VibeChat server (request file)
+
+[Path]
+PathExists=/var/lib/vibechat/update-request
+Unit=vibechat-update.service
+
+[Install]
+WantedBy=multi-user.target

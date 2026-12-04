@@ -31,6 +31,8 @@ contents:
     dst: "/usr/lib/systemd/system/vibechat-update.service"
   - src: "./build/linux/server/vibechat-update.timer"
     dst: "/usr/lib/systemd/system/vibechat-update.timer"
+  - src: "./build/linux/server/vibechat-update-now.path"
+    dst: "/usr/lib/systemd/system/vibechat-update-now.path"
 
 depends:
   - adduser

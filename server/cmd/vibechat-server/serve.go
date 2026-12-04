@@ -216,7 +216,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	h, closeHost, err := hostwire.New(seam, hostwire.Config{
 		DataDir: p.data, ProjectsDir: p.projects, Keys: keys, Preview: gw, Contour: cont,
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
-		Diagnostics: newServerDiag(p, *listen, ring), Bearer: ta.Bearer,
+		Diagnostics: newServerDiag(p, *listen, ring), Updater: newServerUpdate(p), Bearer: ta.Bearer,
 	})
 	if err != nil {
 		return fail(err)

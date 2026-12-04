@@ -7,4 +7,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+Environment=VIBECHAT_DATA_DIR=/var/lib/vibechat
+# Drop the request first: if it stayed, the path unit would start this service again as soon as it finished.
+ExecStartPre=-/bin/rm -f /var/lib/vibechat/update-request
 ExecStart=/usr/bin/vibechat-server update

@@ -60,6 +60,8 @@ type Options struct {
 	// carries the host token itself (ADR 0006); either unset = 501.
 	AdminKeyFile string
 	Bearer       func(*http.Request) bool
+	// Updater is the on-demand official update (ADR 0007); nil = 501.
+	Updater Updater
 }
 
 // TicketIssuer is auth.TokenAuth's ticket side.
@@ -103,6 +105,7 @@ func New(opts Options) *Host {
 	h.router.Handle("GET /host/hello", h.hello)
 	h.router.Handle("POST /auth/ticket", h.ticket)
 	h.registerDiagnostics()
+	h.registerUpdate()
 	if opts.Store == nil {
 		return h
 	}

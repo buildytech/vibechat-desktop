@@ -3,7 +3,7 @@
 #   vibechat-server-linux-amd64.deb   stable name: vibechat-server update downloads releases/<tag>/<this name>
 #   (SHA256SUMS of all release assets is written by the release job.)
 # Layout: /usr/lib/vibechat-server/{vibechat-server, bridge/}, /usr/bin/vibechat-server → it, systemd units
-# vibechat-server.service (user vibechat, loopback only) and vibechat-update.{service,timer} (daily self-update).
+# vibechat-server.service (user vibechat, loopback only) and vibechat-update.{service,timer} (daily self-update) and vibechat-update-now.path (on-demand, same updater).
 # Needs: Go, the wails3 CLI (its nfpm packs the .deb), server/frontend/dist (the server serves the Studio,
 # scripts/build-frontend.sh); bin/bridge is fetched here when missing (server/cmd/fetch-bridge, server/bridge.lock.json).
 set -euo pipefail

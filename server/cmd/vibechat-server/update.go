@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/internal/appid"
+	"github.com/buildytech/vibechat-desktop/server/internal/host"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
 
@@ -36,13 +37,14 @@ func debAsset() string { return "vibechat-server-linux-" + runtime.GOARCH + ".de
 // checked against the sum before dpkg sees it. The sum comes from the same release, so it proves integrity (a broken
 // or swapped download), not origin; release signing comes later.
 type updater struct {
-	api      string // https://api.github.com
-	download string // https://github.com
-	repo     string
-	client   *http.Client
-	current  string
-	install  func(deb string) error
-	out      io.Writer
+	api        string // https://api.github.com
+	download   string // https://github.com
+	repo       string
+	client     *http.Client
+	current    string
+	install    func(deb string) error
+	out        io.Writer
+	statusPath string
 }
 
 func (u *updater) get(ctx context.Context, url string, limit int64) ([]byte, error) {
@@ -135,6 +137,8 @@ func (u *updater) run(ctx context.Context, checkOnly bool) error {
 	if !ok {
 		return fmt.Errorf("this build is %q, not a release: no automatic updates", u.current)
 	}
+	now := time.Now().UnixMilli()
+	u.writeStatus(host.UpdateStatus{State: "running", Current: u.current, StartedAt: now})
 	tag, err := u.latestTag(ctx)
 	if err != nil {
 		return err
@@ -145,6 +149,7 @@ func (u *updater) run(ctx context.Context, checkOnly bool) error {
 	}
 	if !newer(latest, cur) {
 		fmt.Fprintf(u.out, "vibechat-server %s is up to date (latest %s)\n", u.current, tag)
+		u.writeStatus(host.UpdateStatus{State: "up_to_date", Current: u.current, Latest: tag, StartedAt: now, FinishedAt: time.Now().UnixMilli()})
 		return errUpToDate
 	}
 	fmt.Fprintf(u.out, "vibechat-server %s → %s\n", u.current, tag)
@@ -181,6 +186,7 @@ func (u *updater) run(ctx context.Context, checkOnly bool) error {
 		return fmt.Errorf("install %s: %w", tag, err)
 	}
 	fmt.Fprintf(u.out, "installed vibechat-server %s\n", tag)
+	u.writeStatus(host.UpdateStatus{State: "installed", Current: u.current, Latest: tag, Installed: tag, StartedAt: now, FinishedAt: time.Now().UnixMilli()})
 	return nil
 }
 
@@ -200,9 +206,11 @@ func update(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	p := serverPaths(os.Getenv)
 	u := &updater{
 		api: "https://api.github.com", download: "https://github.com", repo: releaseRepo,
 		client: &http.Client{Timeout: 10 * time.Minute}, current: appid.Version, install: dpkgInstall, out: stdout,
+		statusPath: p.updateStatusFile(),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -210,6 +218,7 @@ func update(args []string, stdout, stderr io.Writer) int {
 	case err == nil, errors.Is(err, errUpToDate):
 		return 0
 	default:
+		u.writeStatus(host.UpdateStatus{State: "failed", Current: u.current, Error: err.Error(), FinishedAt: time.Now().UnixMilli()})
 		fmt.Fprintln(stderr, "update:", err)
 		return 1
 	}

@@ -12,11 +12,16 @@ chmod 0700 /var/lib/vibechat
 # dl.google.com in the egress allowlist; without it the server runs and `vibechat-server doctor` says what is missing.
 if [ -x /usr/bin/vibechat-server ]; then
 	timeout 900 /usr/bin/vibechat-server ensure-go || echo "vibechat-server: Go for templ projects is not installed (run: vibechat-server ensure-go)" >&2
+	# A previous official install of the pinned Rust (ADR 0005): refresh it to this package's pin. A first-time
+	# lazy install in the data folder is left to the next Cargo project.
+	if [ -x /opt/vibechat/rust/bin/rustc ] || [ -d /opt/vibechat/rust ]; then
+		timeout 900 /usr/bin/vibechat-server ensure-rust || echo "vibechat-server: Rust was not updated (run: sudo vibechat-server ensure-rust)" >&2
+	fi
 fi
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload || true
-	systemctl enable vibechat-server.service vibechat-update.timer >/dev/null 2>&1 || true
-	systemctl start vibechat-update.timer >/dev/null 2>&1 || true
+	systemctl enable vibechat-server.service vibechat-update.timer vibechat-update-now.path >/dev/null 2>&1 || true
+	systemctl start vibechat-update.timer vibechat-update-now.path >/dev/null 2>&1 || true
 	# A new version (vibechat-update) replaces the binary under the running server: restart it; a first install
 	# without a token stays stopped.
 	if systemctl is-active --quiet vibechat-server.service; then

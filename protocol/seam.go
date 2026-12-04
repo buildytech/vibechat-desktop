@@ -51,6 +51,10 @@ type Seam struct {
 	HostDiagnostics       []string `json:"hostDiagnostics"`
 	HostAdminKeyInput     []string `json:"hostAdminKeyInput"`
 	HostAdminKeyHandoff   []string `json:"hostAdminKeyHandoff"`
+	// HostUpdateStatus / DesktopUpdate are the official-update status (ADR 0007): the server's Bearer routes and the
+	// app's /desktop/update answers.
+	HostUpdateStatus []string `json:"hostUpdateStatus"`
+	DesktopUpdate    []string `json:"desktopUpdate"`
 }
 
 // SeamAuth are the session constants of the remote host (HOST_SESSION_PATH and friends).
