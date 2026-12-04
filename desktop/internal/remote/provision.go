@@ -269,6 +269,20 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 		end(&Problem{Code: provision.ProblemStepFailed, Message: err.Error()})
 		return
 	}
+	// The admin key for root (ADR 0006): kept in the app's age vault, separate from the tunnel key; a rerun (or a key
+	// made earlier for this server) keeps the one there.
+	vault := m.vault()
+	admin, err := vault.ensure(addr, AdminSourceWizard)
+	var adminSigner ssh.Signer
+	if err == nil {
+		adminSigner, err = vault.signer(addr)
+	}
+	if err != nil {
+		msg := "the admin key vault: " + err.Error()
+		m.setStep(provision.StepConnect, provision.Failed, msg)
+		end(&Problem{Code: provision.ProblemStepFailed, Message: msg})
+		return
+	}
 	password := func() (string, error) { return string(pw), nil }
 	rootAuth := []ssh.AuthMethod{
 		ssh.PasswordCallback(password),
@@ -331,6 +345,14 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 		if !strings.Contains(err.Error(), "unable to authenticate") {
 			return fmt.Errorf("checking that the root password is refused: %v", err)
 		}
+		// Root signs in with the admin key: without it the owner would be locked out once the timer is stopped.
+		if err := whileRefused(ctx, confirmRefusedFor, func() error { return adminDial(ctx, hostport, adminSigner, pin) }); err != nil {
+			return fmt.Errorf("root does not sign in with the admin key: %v", err)
+		}
+		admin.CheckedAt, admin.Problem = time.Now().UnixMilli(), ""
+		if err := vault.saveMeta(admin); err != nil {
+			logf("remote: setup: admin key check not saved: " + err.Error())
+		}
 		return nil
 	}
 	if m.provisionConfirm != nil {
@@ -379,7 +401,7 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 		Log:      logf,
 	}
 	cfg := provision.Config{
-		Container: o.Container, AppKey: authorizedLine(signer.PublicKey()), RootKey: rootKey,
+		Container: o.Container, AppKey: authorizedLine(signer.PublicKey()), RootKey: rootKey, AdminKey: admin.PublicKey,
 		DebURL: o.DebURL, SumsURL: o.SumsURL, RollbackAfter: o.RollbackAfter,
 	}
 	if err := provision.Run(ctx, cfg, hooks); err != nil {

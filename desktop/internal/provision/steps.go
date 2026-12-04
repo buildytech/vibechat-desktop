@@ -659,7 +659,7 @@ WantedBy=multi-user.target
 
 func (w *wizard) lockdownVars() map[string]string {
 	return map[string]string{
-		"F": SSHDropIn, "WANT": sha(dropIn), "UNIT": RollbackUnit, "ROOT_KEY": w.cfg.RootKey,
+		"F": SSHDropIn, "WANT": sha(dropIn), "UNIT": RollbackUnit, "ROOT_KEY": w.cfg.RootKey, "ADMIN_KEY": w.cfg.AdminKey,
 		"SECS":    strconv.Itoa(int(w.cfg.RollbackAfter / time.Second)),
 		"FW_UNIT": FirewallUnit, "FW_FILE": FirewallFile, "FW_TABLE": FirewallTable, "FW_SERVICE": firewallService,
 		"FW_SERVICE_SHA": sha(firewallService), "RES": ResolvedDropIn, "RES_BODY": resolvedDropIn, "RES_SHA": sha(resolvedDropIn),
@@ -717,6 +717,7 @@ if systemctl is-active -q systemd-resolved; then
 fi
 if systemctl is-active -q "$UNIT.timer"; then exit 3; fi
 if [ -n "$ROOT_KEY" ]; then grep -qxF "$ROOT_KEY" /root/.ssh/authorized_keys 2>/dev/null || exit 3; fi
+if [ -n "$ADMIN_KEY" ]; then grep -qxF "$ADMIN_KEY" /root/.ssh/authorized_keys 2>/dev/null || exit 3; fi
 ` + sshdEffective
 
 // lockdownArm: the safety net first. When the app does not confirm, the timer removes the drop-in, reloads sshd and
@@ -731,12 +732,13 @@ systemctl is-active -q "$UNIT.timer"
 
 func lockdownApplyBody() string {
 	return `
-if [ -n "$ROOT_KEY" ]; then
+for key in "$ADMIN_KEY" "$ROOT_KEY"; do
+	[ -n "$key" ] || continue
 	install -d -m 700 /root/.ssh
 	touch /root/.ssh/authorized_keys
 	chmod 600 /root/.ssh/authorized_keys
-	grep -qxF "$ROOT_KEY" /root/.ssh/authorized_keys || printf '%s\n' "$ROOT_KEY" >> /root/.ssh/authorized_keys
-fi
+	grep -qxF "$key" /root/.ssh/authorized_keys || printf '%s\n' "$key" >> /root/.ssh/authorized_keys
+done
 umask 022
 cat > "$F.tmp" <<'VIBECHAT_DROPIN'
 ` + dropIn + `VIBECHAT_DROPIN

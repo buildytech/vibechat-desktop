@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -58,7 +59,8 @@ func main() {
 		if mainWindow != nil {
 			mainWindow.SetURL(u)
 		}
-	}, func(name string) (string, error) { return saveAs(app, mainWindow, name) })
+	}, func(name string) (string, error) { return saveAs(app, mainWindow, name) },
+		func(title, message, ok string) (bool, error) { return confirm(app, mainWindow, title, message, ok) })
 	defer conn.Close()
 
 	app = application.New(application.Options{
@@ -99,12 +101,16 @@ func main() {
 }
 
 // saveAs is the system's Save dialog over the main window, in the Downloads folder, for the project's ZIP
-// (POST /desktop/archive): the chosen path, or "" when the user closed it.
+// (POST /desktop/archive), the diagnostics report and the exported admin key: the chosen path, or "" when the user
+// closed it.
 func saveAs(app *application.App, w *application.WebviewWindow, name string) (string, error) {
 	if app == nil {
 		return "", errors.New("the app is not running yet")
 	}
-	d := app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true).AddFilter("ZIP", "*.zip")
+	d := app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true)
+	if strings.HasSuffix(strings.ToLower(name), ".zip") {
+		d.AddFilter("ZIP", "*.zip")
+	}
 	if dir := application.Path(application.PathDownload); dir != "" {
 		d.SetDirectory(dir)
 	}
@@ -112,6 +118,29 @@ func saveAs(app *application.App, w *application.WebviewWindow, name string) (st
 		d.AttachToWindow(w)
 	}
 	return d.PromptForSingleSelection()
+}
+
+// confirm asks in a native warning dialog over the main window (the webview cannot click it): true for the OK button,
+// false for Cancel or a dialog closed some other way (no answer within five minutes counts as Cancel).
+func confirm(app *application.App, w *application.WebviewWindow, title, message, ok string) (bool, error) {
+	if app == nil {
+		return false, errors.New("the app is not running yet")
+	}
+	answer := make(chan bool, 2)
+	d := app.Dialog.Warning().SetTitle(title).SetMessage(message)
+	d.AddButton(ok).OnClick(func() { answer <- true })
+	no := d.AddButton("Cancel").OnClick(func() { answer <- false })
+	d.SetDefaultButton(no).SetCancelButton(no)
+	if w != nil {
+		d.AttachToWindow(w)
+	}
+	d.Show()
+	select {
+	case v := <-answer:
+		return v, nil
+	case <-time.After(5 * time.Minute):
+		return false, nil
+	}
 }
 
 // webviewDataDir is <UserConfigDir>/tw.buildy.vibechat/WebView2 (used on Windows only).

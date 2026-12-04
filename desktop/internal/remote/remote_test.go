@@ -3,6 +3,8 @@ package remote
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +55,24 @@ func fakeServer(t *testing.T, minClient, previewPort int, legacy303 bool) *httpt
 		w.Header().Set("content-type", "application/zip")
 		w.Header().Set("content-disposition", `attachment; filename="moy-lending.zip"`)
 		_, _ = io.WriteString(w, testZip)
+	})
+	mux.HandleFunc("GET /runtime/v1/host/diagnostics/report", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "application/zip")
+		w.Header().Set("content-disposition", `attachment; filename="vibechat-report-20261204.zip"`)
+		_, _ = io.WriteString(w, testZip)
+	})
+	// The admin key handoff (a 0.2.17 server): Bearer only, the line and a newline, its sha256.
+	mux.HandleFunc("PUT /runtime/v1/host/admin-key", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testToken {
+			writeJSON(w, 401, map[string]string{"error": "Bearer only"})
+			return
+		}
+		var in struct {
+			PublicKey string `json:"publicKey"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		sum := sha256.Sum256([]byte(in.PublicKey + "\n"))
+		writeJSON(w, 200, map[string]string{"path": "/var/lib/vibechat/admin-key.pub", "sha256": hex.EncodeToString(sum[:])})
 	})
 	mux.HandleFunc("GET /runtime/v1/host/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"seam": "1"})

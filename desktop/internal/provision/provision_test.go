@@ -292,6 +292,7 @@ func scriptsOf(t *testing.T) map[string]string {
 	f := newFake(t)
 	c := cfg()
 	c.RootKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1rootkeyrootkeyrootkeyrootkeyroo me@laptop"
+	c.AdminKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1adminkeyadminkeyadminkeyadminkey vibechat-admin"
 	if err := Run(context.Background(), c, (&app{}).hooks(f)); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +329,8 @@ func TestScriptsSayWhatTheArchitectureSays(t *testing.T) {
 	has("lockdown:arm", "systemd-run", `SECS='300'`, `--on-active="${SECS}s"`, "nft delete table inet")
 	has("lockdown:apply", "nft -c -f", "jump wan", "tcp dport { $ports } accept", "LLMNR=no", "systemctl enable -q \"$FW_UNIT.service\"")
 	has("lockdown:check", "nft list table inet", "cmp -s")
-	has("lockdown:apply", "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n", "/usr/sbin/sshd -t", "me@laptop")
+	has("lockdown:apply", "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n", "/usr/sbin/sshd -t", "me@laptop", "vibechat-admin", `for key in "$ADMIN_KEY" "$ROOT_KEY"`)
+	has("lockdown:check", `grep -qxF "$ADMIN_KEY" /root/.ssh/authorized_keys`)
 	if strings.Contains(s["container:apply"], "security.privileged=true") {
 		t.Error("a privileged container")
 	}
@@ -344,6 +346,7 @@ func TestConfigIsChecked(t *testing.T) {
 		func(c *Config) { c.Container = "Bad Name" },
 		func(c *Config) { c.AppKey = "" },
 		func(c *Config) { c.RootKey = "ssh-ed25519 AAAA\nPermitRootLogin yes" },
+		func(c *Config) { c.AdminKey = "ssh-ed25519 AAAA\nPermitRootLogin yes" },
 		func(c *Config) { c.DebURL = "file:///etc/passwd" },
 		func(c *Config) { c.SumsURL = "https://x/'; reboot; '" },
 		func(c *Config) { c.Domains = []string{"evil.com; rm -rf /"} },

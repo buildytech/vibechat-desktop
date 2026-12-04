@@ -64,6 +64,9 @@ type Options struct {
 	// SaveAs asks where to save a file named name (the system's Save dialog; archive.go): the chosen path, or "" when
 	// the user closed the dialog. nil: the app cannot save files (POST /desktop/archive answers 501).
 	SaveAs func(name string) (string, error)
+	// Confirm asks the user in a native dialog (the webview cannot answer it): title, message and the OK button's
+	// label; true when the user chose OK. nil: the app cannot export the admin key (501).
+	Confirm func(title, message, ok string) (bool, error)
 }
 
 // Problem is DesktopConnection.problem.
@@ -495,14 +498,22 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 			m.serveProvision(w, r)
 			return
 		}
+		if m.isAdminKeyPath(r.URL.Path) {
+			m.serveAdminKey(w, r)
+			return
+		}
+		if r.URL.Path == m.ReportPath() {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "connect to the server first"})
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// serveLocal is the proxy's local part: the connection and archive routes for a window signed in to the server (its session
-// cookie, checked by the server), from the proxy's own origin.
+// serveLocal is the proxy's local part: the connection, archive, report and admin key routes for a window signed in to
+// the server (its session cookie, checked by the server), from the proxy's own origin.
 func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.ArchivePath() {
+	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) {
 		return false
 	}
 	m.mu.Lock()
@@ -516,8 +527,15 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in again from the VibeChat app"})
 		return true
 	}
-	if r.URL.Path == m.ArchivePath() {
+	switch {
+	case r.URL.Path == m.ArchivePath():
 		m.serveArchive(w, r, s)
+		return true
+	case r.URL.Path == m.ReportPath():
+		m.serveReport(w, r, s)
+		return true
+	case m.isAdminKeyPath(r.URL.Path):
+		m.serveAdminKey(w, r)
 		return true
 	}
 	m.serveDesktop(w, r)

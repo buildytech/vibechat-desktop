@@ -160,6 +160,13 @@ func TestProvisionE2E(t *testing.T) {
 		t.Fatalf("navigate %q", u)
 	}
 	signIn(t, browser(t), u, pu.Scheme+"://"+pu.Host)
+	// The admin key (ADR 0006): made by the wizard, root signs in with it, Check says so again.
+	if ak := m.AdminKey(); ak.State != "ready" || ak.Source != AdminSourceWizard {
+		t.Fatalf("admin key after the setup: %+v", ak)
+	}
+	if ak, _, err := m.CheckAdminKey(context.Background()); err != nil || ak.State != "ready" || ak.Problem != "" {
+		t.Fatalf("admin key check: %+v %v", ak, err)
+	}
 	t.Logf("the app is connected to vibechat-server %s at %s", c.Server.Version, pu.Host)
 
 	// A third run cannot even sign in as root with the password: the server is set up.

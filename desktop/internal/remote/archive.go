@@ -35,14 +35,17 @@ var projectIDOK = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 func (m *Manager) ArchivePath() string { return m.o.Prefix + "/desktop/archive" }
 
 // archiveName is the file name the server suggests (Content-Disposition), reduced to a plain base name.
-func archiveName(res *http.Response) string {
-	name := "project.zip"
+func archiveName(res *http.Response) string { return downloadName(res, "project.zip") }
+
+// downloadName is the ZIP file name the server suggests (Content-Disposition) as a plain base name, def without one.
+func downloadName(res *http.Response, def string) string {
+	name := def
 	if _, p, err := mime.ParseMediaType(res.Header.Get("Content-Disposition")); err == nil && p["filename"] != "" {
 		name = p["filename"]
 	}
 	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
 	if name == "." || name == "/" || name == "" || strings.HasPrefix(name, ".") {
-		name = "project.zip"
+		name = def
 	}
 	if !strings.HasSuffix(strings.ToLower(name), ".zip") {
 		name += ".zip"
@@ -64,8 +67,13 @@ func (m *Manager) serveArchive(w http.ResponseWriter, r *http.Request, s *sessio
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "This app cannot save files"})
 		return
 	}
-	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet,
-		"http://"+ServerAPI+m.o.Prefix+"/projects/"+url.PathEscape(in.ProjectID)+"/archive.zip", nil)
+	m.saveFromServer(w, r, s, "/projects/"+url.PathEscape(in.ProjectID)+"/archive.zip", "project.zip", "archive of "+in.ProjectID)
+}
+
+// saveFromServer asks where to save (Options.SaveAs) and writes the server's ZIP at path (relative to the seam
+// prefix, fetched through the tunnel with the window's own session cookie) there.
+func (m *Manager) saveFromServer(w http.ResponseWriter, r *http.Request, s *session, path, defName, what string) {
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, "http://"+ServerAPI+m.o.Prefix+path, nil)
 	req.Header.Set("Cookie", r.Header.Get("Cookie"))
 	// No client timeout: a large project streams for a while; the window's request bounds it.
 	res, err := (&http.Client{Transport: s.tr}).Do(req)
@@ -90,7 +98,7 @@ func (m *Manager) serveArchive(w http.ResponseWriter, r *http.Request, s *sessio
 		writeJSON(w, code, map[string]string{"error": body.Error})
 		return
 	}
-	dst, err := m.o.SaveAs(archiveName(res))
+	dst, err := m.o.SaveAs(downloadName(res, defName))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "The Save dialog failed: " + err.Error()})
 		return
@@ -103,8 +111,24 @@ func (m *Manager) serveArchive(w http.ResponseWriter, r *http.Request, s *sessio
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "The ZIP was not saved: " + err.Error()})
 		return
 	}
-	m.o.Log("archive of " + in.ProjectID + " saved to " + dst)
+	m.o.Log(what + " saved to " + dst)
 	writeJSON(w, http.StatusOK, Archive{Saved: true, File: dst})
+}
+
+// ReportPath is the seam path of the diagnostics report route (POST /desktop/report): the server's
+// GET /host/diagnostics/report saved like the archive.
+func (m *Manager) ReportPath() string { return m.o.Prefix + "/desktop/report" }
+
+func (m *Manager) serveReport(w http.ResponseWriter, r *http.Request, s *session) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	if m.o.SaveAs == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "This app cannot save files"})
+		return
+	}
+	m.saveFromServer(w, r, s, "/host/diagnostics/report", "vibechat-report.zip", "diagnostics report")
 }
 
 // saveStream writes body next to dst and moves it there only when it is complete, so a dropped tunnel leaves no

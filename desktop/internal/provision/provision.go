@@ -14,7 +14,7 @@
 //	           to argv, logs or events
 //	tunnel     host user vibechat-tunnel (no shell), the app's key with restrict,port-forwarding,permitopen
 //	verify     a new SSH connection with the app's key and the pinned host key: hello and a ticket; snapshot
-//	lockdown   sshd: no password login, root by key only; a systemd-run rollback timer is armed first and cancelled
+//	lockdown   sshd: no password login, root by key only (the app's admin key and the user's optional key); a systemd-run rollback timer is armed first and cancelled
 //	           only after the app confirms the key login works (Hooks.Confirm)
 //
 // The root password stays in the caller's memory (Hooks.Connect); this package never sees it.
@@ -107,8 +107,9 @@ type Hooks struct {
 type Config struct {
 	Container string // incus instance name, default "vibechat-owner"
 	// AppKey is the app's public key line for the tunnel user; RootKey an optional public key line of the user for
-	// /root/.ssh/authorized_keys (installed before the lockdown).
-	AppKey, RootKey string
+	// /root/.ssh/authorized_keys (installed before the lockdown); AdminKey the public line of the app's admin key for
+	// root (ADR 0006: its private half is in the app's age vault), installed next to RootKey.
+	AppKey, RootKey, AdminKey string
 	// DebURL and SumsURL: the vibechat-server .deb and the SHA256SUMS listing it (checked on the host).
 	DebURL, SumsURL string
 	// RollbackAfter: the lockdown safety net (default 5 minutes).
@@ -136,12 +137,14 @@ func (c *Config) defaults() error {
 	switch {
 	case !nameRe.MatchString(c.Container):
 		return fmt.Errorf("%q is not an instance name", c.Container)
-	case len(c.AppKey) > 8192 || len(c.RootKey) > 8192:
+	case len(c.AppKey) > 8192 || len(c.RootKey) > 8192 || len(c.AdminKey) > 8192:
 		return errors.New("an SSH public key line is too long")
 	case !keyLineRe.MatchString(c.AppKey):
 		return errors.New("the app's SSH public key is missing")
 	case c.RootKey != "" && !keyLineRe.MatchString(c.RootKey):
 		return errors.New("the root public key is not one OpenSSH public key line (ssh-ed25519 AAAA… or ssh-rsa AAAA…)")
+	case c.AdminKey != "" && !keyLineRe.MatchString(c.AdminKey):
+		return errors.New("the admin public key is not one OpenSSH public key line")
 	case !urlRe.MatchString(c.DebURL) || !urlRe.MatchString(c.SumsURL):
 		return errors.New("the server package URLs are not http(s) URLs")
 	}
