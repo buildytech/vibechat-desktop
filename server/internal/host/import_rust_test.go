@@ -32,12 +32,12 @@ func TestRustAdapterDetectAndValidate(t *testing.T) {
 	if err := a.Validate(context.Background(), ok, templates.Profile{}); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	// UI8Kit and Go projects keep their adapters even with a Cargo.toml beside them.
-	for _, other := range []string{"ui8kit.config.json", "go.mod"} {
-		in := rustInput(map[string]string{"Cargo.toml": "[package]\n", other: "{}"})
-		if a.Detect(in) {
-			t.Errorf("detected rust next to %s", other)
-		}
+	// A UI8Kit config next to Cargo.toml (fastyrusty/starter) stays rust; a go.mod does not.
+	if !a.Detect(rustInput(map[string]string{"Cargo.toml": "[package]\n", "ui8kit.config.json": "{}\n"})) {
+		t.Fatal("a Cargo project with ui8kit.config.json must still be rust")
+	}
+	if a.Detect(rustInput(map[string]string{"Cargo.toml": "[package]\n", "go.mod": "module app\n"})) {
+		t.Fatal("a go.mod next to Cargo.toml is not rust")
 	}
 	for name, files := range map[string]map[string]string{
 		"newer rust-version": {"Cargo.toml": "[package]\nrust-version = \"9.0\"\n"},

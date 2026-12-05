@@ -1,0 +1,22 @@
+{
+  "$schema": "https://registry.buildy.tw/schema/config.json",
+  "contractVersion": "2.0.0",
+  "framework": "minijinja",
+  "runtime": "minijinja",
+  "typescript": false,
+  "globalCss": "crates/ui8kit/app.css",
+  "dir": "crates/ui8kit",
+  "aliases": {
+    "@": "./crates/ui8kit",
+    "@/lib": "./crates/ui8kit/blocks/presets",
+    "@/utils": "./crates/ui8kit/utils",
+    "@/components": "./crates/ui8kit/components",
+    "@/ui": "./crates/ui8kit/ui",
+    "@/blocks": "./crates/ui8kit/blocks",
+    "@/layouts": "./crates/ui8kit/layouts",
+    "@/variants": "./crates/ui8kit/variants",
+    "@/widgets": "./crates/ui8kit/widgets"
+  },
+  "registry": "@ui8kit",
+  "importStyle": "alias"
+}

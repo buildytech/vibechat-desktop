@@ -1,0 +1,89 @@
+[workspace]
+members = [".", "crates/admin", "crates/ui"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/fastyrusty/starter"
+
+[workspace.dependencies]
+laravel-rust = { version = "0.2.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ulid = "1"
+
+# One lint policy for every crate (`[lints] workspace = true` in each). CI runs clippy with
+# `-D warnings`, so each `warn` here fails the build. See AGENTS.md "Ownership and lints".
+[workspace.lints.rust]
+# `forbid` in crates/admin and crates/ui; the binary crate sets env vars before threads start
+# (the only `unsafe`, in src/boot.rs, with `#[expect(unsafe_code)]`).
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+clone_on_ref_ptr = "warn"
+needless_pass_by_value = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[package]
+name = "fastyrusty-starter"
+version = "0.2.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Laravel Rust expects the application library crate to be named `app`.
+[lib]
+name = "app"
+
+[[bin]]
+name = "site"
+path = "src/main.rs"
+
+[dependencies]
+laravel-rust = { workspace = true, features = ["minijinja", "database-sqlite"] }
+fasty-admin = { path = "crates/admin" }
+fasty-ui = { path = "crates/ui" }
+mimalloc = "0.1"
+getrandom = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Property tests for business invariants (checkout, board moves); no fork/timeout extras.
+proptest = { version = "1", default-features = false, features = ["std"] }
+# HTML snapshots of key pages (tests/snapshots.rs); `filters` redacts tokens, ids and dates.
+insta = { version = "1", default-features = false, features = ["filters"] }
+
+[features]
+default = ["crm", "kanban", "blog", "corporate", "shop"]
+crm = []
+kanban = []
+blog = []
+corporate = []
+shop = []
+
+# Fast edit-check-test loop: line tables only for our code, no debug info for dependencies.
+# Rust >= 1.90 already links with lld on x86_64 Linux; mold is optional (docs/architecture.md).
+# Dependencies stay at opt-level 0: the suite runs in under a second (BCRYPT_ROUNDS=4), and
+# optimizing ~400 dependencies would slow every clean and CI build instead.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

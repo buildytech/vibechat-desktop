@@ -24,7 +24,8 @@ import (
 )
 
 // The templ adapter: a Go project on fastygo/starter (Go + PocketBase + templ), as BuildY Chat's templ export
-// writes it (manifest.json framework templ) or as the starter itself is laid out (go.mod + cmd/site/main.go).
+// writes it (manifest.json framework templ) or as a ZIP with go.mod at the root (and no Cargo.toml; a UI8Kit
+// config next to go.mod, as fastygo/laravel-starter ships, does not hand the ZIP to the Vite adapters).
 // Core of the framework = the starter at the template's pinned commit (its modules, tooling, the runtime code);
 // data = internal/page/page.json, ui/styles, the static files and the pack's metadata; the rest is page code
 // (sections_gen.go, the registry blocks it uses). The module graph may only use modules the starter's go.sum
@@ -37,8 +38,8 @@ func (templAdapter) Runner() string { return "go-templ" }
 
 func (templAdapter) Detect(in *importInput) bool {
 	_, mod := in.by["go.mod"]
-	_, cfg := in.by["ui8kit.config.json"]
-	return mod && !cfg
+	_, cargo := in.by["Cargo.toml"]
+	return mod && !cargo
 }
 
 func (templAdapter) DataPaths() []string {

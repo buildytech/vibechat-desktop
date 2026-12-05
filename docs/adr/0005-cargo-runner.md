@@ -21,11 +21,13 @@ large (about 600 MB) and most projects build C code (bundled SQLite) and link wi
 - The profile `rust` is built in and **hidden**: not in the template picker, refused by `POST /projects`, reached only
   by importing a ZIP into an Empty project. The catalog (buildytech/templates) is unchanged.
 - The import adapter `rust` (`server/internal/host/import_rust.go`) takes a ZIP with `Cargo.toml` at the root and no
-  `ui8kit.config.json` / `go.mod` (those keep their adapters). It refuses a `target/` folder in the ZIP and a
-  `rust-version` newer than the server's pinned Rust; it adds `target/` to `.gitignore`. Verify is `cargo build`
-  (the debug profile, the one the preview runs, so the first preview starts from a warm `target/`), then the project's
-  own `bun run verify` when it also has a `package.json` with one; no `package.json` is not an error. A Cargo import
-  gets 30 minutes instead of 10 (toolchain on first use plus a cold build).
+  `go.mod`. A UI8Kit config next to `Cargo.toml` (fastyrusty/starter ships `ui8kit.config.json` / `ui8kit.lock.json`)
+  stays with this adapter: `Cargo.toml` wins over the Vite heuristics. A root `go.mod` still belongs to the templ
+  adapter. It refuses a `target/` folder in the ZIP and a `rust-version` newer than the server's pinned Rust; it adds
+  `target/` to `.gitignore`. Verify is `cargo build` (the debug profile, the one the preview runs, so the first preview
+  starts from a warm `target/`), then the project's own `bun run verify` when it also has a `package.json` with one; no
+  `package.json` is not an error. A Cargo import gets 30 minutes instead of 10 (toolchain on first use plus a cold
+  build).
 - The project archive leaves out `target/` of a Cargo project; a change of `Cargo.toml` / `Cargo.lock` landed by the
   agent reinstalls (`cargo fetch`) like `package.json` does.
 

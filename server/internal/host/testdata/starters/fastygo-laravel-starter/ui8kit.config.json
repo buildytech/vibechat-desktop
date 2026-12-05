@@ -1,0 +1,22 @@
+{
+  "$schema": "https://registry.buildy.tw/schema/config.json",
+  "contractVersion": "2.0.0",
+  "framework": "htmltemplate",
+  "runtime": "htmltemplate",
+  "typescript": false,
+  "globalCss": "internal/ui8kit/app.css",
+  "dir": "internal/ui8kit",
+  "aliases": {
+    "@": "./internal/ui8kit",
+    "@/lib": "./internal/ui8kit/blocks/presets",
+    "@/utils": "./internal/ui8kit/utils",
+    "@/components": "./internal/ui8kit/components",
+    "@/ui": "./internal/ui8kit/ui",
+    "@/blocks": "./internal/ui8kit/blocks",
+    "@/layouts": "./internal/ui8kit/layouts",
+    "@/variants": "./internal/ui8kit/variants",
+    "@/widgets": "./internal/ui8kit/widgets"
+  },
+  "registry": "@ui8kit",
+  "importStyle": "alias"
+}

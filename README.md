@@ -171,9 +171,10 @@ in a Debian 13 Incus VM and in an Incus container inside it (`scripts/ci-server-
   [ADR 0008](docs/adr/0008-editor-file-operations.md).
 - Reset preview data (`GET /projects/:id/preview-data`, `POST .../preview-data/reset|restore`): for a Go (PocketBase) or Rust (SQLite) preview,
   back up the database (newest 5 kept in `.vibechat/backups`), wipe it and restart the preview so the starter seeds again; refused while an
-  agent run is active: [ADR 0010](docs/adr/0010-preview-data-reset.md).
+  agent run is active: [ADR 0012](docs/adr/0012-preview-data-reset.md).
 - Import ZIP (`POST /projects/:id/import.zip`, an empty project): shared checks plus one adapter per framework
-  (svelte, react, templ; `manifest.json` `buildy.pack.v1` names it, else `ui8kit.config.json` / `go.mod`):
+  (svelte, react, templ, rust; `manifest.json` `buildy.pack.v1` names it, else `Cargo.toml` / `go.mod` win over the
+  Vite heuristics of `ui8kit.config.json`):
   [ADR 0001](docs/adr/0001-import-adapters-and-go-runner.md).
 - Package: `bash scripts/package-server.sh` → `dist/vibechat-server-linux-amd64.deb` (`/usr/lib/vibechat-server`,
   system user `vibechat`, `vibechat-server.service`, `vibechat-update.timer`, `vibechat-update-now.path`). The timer
@@ -386,8 +387,8 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0006](docs/adr/0006-server-admin-key.md): the server admin key (an age vault in the app) and diagnostics without SSH.
 - [ADR 0007](docs/adr/0007-on-demand-update.md): Update now in Settings → Server: the official updater on demand, without giving the service user root.
 - [ADR 0008](docs/adr/0008-editor-file-operations.md): the Studio editor's file operations (create, rename or move, copy, delete): confinement, the agent-run guard, "Studio edits" commits.
-- [ADR 0010](docs/adr/0010-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
 - [ADR 0011](docs/adr/0011-agent-toolchain.md): the agent's offline toolchain (cargo, go, make, rg, Tailwind) in its sandbox, and the CSS step before the preview build.
+- [ADR 0012](docs/adr/0012-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License

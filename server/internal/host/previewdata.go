@@ -20,7 +20,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
 
-// Preview data (ADR 0010). A starter keeps the data of its preview in a database next to the project, out of git
+// Preview data (ADR 0012). A starter keeps the data of its preview in a database next to the project, out of git
 // (PocketBase's pb_data for the Go starter, SQLite for the Rust one), and fills it from its seeds only when its tables
 // are empty. So after the first run the seeds never run again: the agent that edits a seed sees nothing change, and
 // ends by writing the demo content into templates. The host can reset the data: back it up, wipe it, restart the

@@ -1,4 +1,4 @@
-# ADR 0010: Reset the preview data
+# ADR 0012: Reset the preview data
 
 Status: accepted (owner request of 2026-12-06, epic item 4 from the session audit of 2026-12-05). Extends
 [ADR 0009](0009-build-state.md) (the reset shows in the build state); host routes and Studio, no change to the catalog.

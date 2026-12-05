@@ -25,8 +25,15 @@ func (a viteAdapter) ID() string     { return a.framework }
 func (a viteAdapter) Runner() string { return "vite-bun" }
 
 // Detect (a ZIP without a buildy.pack.v1 manifest, as Chat wrote before 0.2.8 and `ui8kit init` writes):
-// ui8kit.config.json at the root names the framework.
+// ui8kit.config.json at the root names the framework, and the ZIP is not a Cargo or Go project (those adapters
+// win, even when they also carry a UI8Kit config).
 func (a viteAdapter) Detect(in *importInput) bool {
+	if _, ok := in.by["Cargo.toml"]; ok {
+		return false
+	}
+	if _, ok := in.by["go.mod"]; ok {
+		return false
+	}
 	return configFramework(in.by) == a.framework
 }
 

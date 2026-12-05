@@ -18,12 +18,14 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
 
-// The rust adapter (ADR 0005): any Cargo project (a Cargo.toml at the root, no UI8Kit config, no go.mod), imported
-// into an Empty project. It is generic: no framework is assumed, the project is the ZIP (the host's rust profile has
-// no files to fill in). Crates come from crates.io at install (cargo fetch, host side, with network); the build and
-// the build scripts / proc macros run in the tools jail like every project tool. Verify is `cargo build` (the debug
-// profile, the one the preview runs, so the first preview starts from a warm target/), then the project's own
-// `bun run verify` when it also carries a package.json with one (a frontend next to the crate).
+// The rust adapter (ADR 0005): any Cargo project (a Cargo.toml at the root and no go.mod), imported into an Empty
+// project. A UI8Kit config next to it (fastyrusty/starter ships ui8kit.config.json / ui8kit.lock.json, framework
+// minijinja) does not hand the ZIP to the Vite adapters: Cargo.toml wins. It is generic: no framework is assumed,
+// the project is the ZIP (the host's rust profile has no files to fill in). Crates come from crates.io at install
+// (cargo fetch, host side, with network); the build and the build scripts / proc macros run in the tools jail like
+// every project tool. Verify is `cargo build` (the debug profile, the one the preview runs, so the first preview
+// starts from a warm target/), then the project's own `bun run verify` when it also carries a package.json with one
+// (a frontend next to the crate).
 
 type rustAdapter struct{}
 
@@ -32,9 +34,8 @@ func (rustAdapter) Runner() string { return "cargo" }
 
 func (rustAdapter) Detect(in *importInput) bool {
 	_, cargo := in.by["Cargo.toml"]
-	_, cfg := in.by["ui8kit.config.json"]
 	_, mod := in.by["go.mod"]
-	return cargo && !cfg && !mod
+	return cargo && !mod
 }
 
 func (rustAdapter) DataPaths() []string {
