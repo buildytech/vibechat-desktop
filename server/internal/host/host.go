@@ -91,6 +91,8 @@ type Host struct {
 	runs     map[string]*activeRun // by session id
 	setup    map[string]*projectSetup
 	progress map[string]*setupProgress // what an open ZIP import is doing, by project id
+	// fsMu has one lock per project for the editor's file operations (fsops.go).
+	fsMu sync.Map
 }
 
 // New builds the host and registers the routes this build implements.

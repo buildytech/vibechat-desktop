@@ -26,8 +26,10 @@ const (
 )
 
 type activeRun struct {
-	runID  string
-	cancel context.CancelFunc
+	runID string
+	// projectID is the project the run works in (the editor's file operations wait for it).
+	projectID string
+	cancel    context.CancelFunc
 	// run is the runtime's run, set once it started (nil while the session is being opened).
 	run codingagent.Run
 }
@@ -296,7 +298,7 @@ func (h *Host) prompt(w http.ResponseWriter, r *http.Request, prm Params) {
 		WriteError(w, http.StatusConflict, "This chat is still working; wait or stop it")
 		return
 	}
-	h.runs[s.ID] = &activeRun{runID: runID, cancel: cancel}
+	h.runs[s.ID] = &activeRun{runID: runID, projectID: p.ID, cancel: cancel}
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()

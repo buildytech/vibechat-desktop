@@ -166,6 +166,9 @@ in a Debian 13 Incus VM and in an Incus container inside it (`scripts/ci-server-
   `vibechat-server set-key` (stdin).
 - `vibechat-server doctor`: system (Debian 13, else a warning), bridge + `cursorsandbox --preflight-only`, Landlock,
   user namespaces, token, key, bun, git, go (the pinned toolchain in `/opt/vibechat/go`).
+- Editor file operations (`POST /projects/:id/fs/create|rename|copy|delete`): paths confined to the project (no `..`, no symlink out,
+  nothing under `.git` or `.vibechat`), refused while an agent run is active, each recorded as a "Studio edits" commit:
+  [ADR 0008](docs/adr/0008-editor-file-operations.md).
 - Import ZIP (`POST /projects/:id/import.zip`, an empty project): shared checks plus one adapter per framework
   (svelte, react, templ; `manifest.json` `buildy.pack.v1` names it, else `ui8kit.config.json` / `go.mod`):
   [ADR 0001](docs/adr/0001-import-adapters-and-go-runner.md).
@@ -379,6 +382,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0005](docs/adr/0005-cargo-runner.md): Rust projects imported as a ZIP: the cargo runner, lazy `ensure-rust`, egress, caches, the build status preview.
 - [ADR 0006](docs/adr/0006-server-admin-key.md): the server admin key (an age vault in the app) and diagnostics without SSH.
 - [ADR 0007](docs/adr/0007-on-demand-update.md): Update now in Settings → Server: the official updater on demand, without giving the service user root.
+- [ADR 0008](docs/adr/0008-editor-file-operations.md): the Studio editor's file operations (create, rename or move, copy, delete): confinement, the agent-run guard, "Studio edits" commits.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License
