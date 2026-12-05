@@ -21,7 +21,8 @@ import (
 )
 
 // Preview data (ADR 0012). A starter keeps the data of its preview in a database next to the project, out of git
-// (PocketBase's pb_data for the Go starter, SQLite for the Rust one), and fills it from its seeds only when its tables
+// (PocketBase's pb_data for the templ starter, SQLite in storage/app for the Rust starter and for a Go project with
+// main.go at the root), and fills it from its seeds only when its tables
 // are empty. So after the first run the seeds never run again: the agent that edits a seed sees nothing change, and
 // ends by writing the demo content into templates. The host can reset the data: back it up, wipe it, restart the
 // preview so the starter migrates and seeds again. Everything goes through os.Root on the project folder (a link
@@ -590,18 +591,16 @@ func (h *Host) restartPreview(p store.Project, tpl templates.Profile) (PreviewSt
 	return h.opts.Preview.Ensure(p.ID, p.Path, tpl)
 }
 
-// previewDataNote is put in front of the prompt of a project with a preview database: the agent cannot see or reset
-// that database, so it must change the seed source, and the person resets the data from the Studio.
-const previewDataNote = "[VibeChat host note] The preview has its own database (gitignored, outside your work folder) that the starter fills from its seeds " +
-	"only while a table is empty, so a changed seed does not change a site that already ran. You cannot see or reset it. " +
-	"Put demo content in the seed source (Go starter: internal/seed; Rust starter: database/seeders and the preset's seed() in src/presets), " +
-	"never hardcode it in templates or code to make the preview look right. After you change seeds, tell the person to use the database icon in the Studio's Preview " +
-	"(\"Reset preview data\": it backs the data up, wipes it and restarts the preview so the seeds run again).\n\n"
-
-// dataNoteFor is the note for p, "" when its template has no preview database.
+// dataNoteFor is the note for p, "" when its template has no preview database: the agent cannot see or reset
+// that database, so it must change the seed source of this layout, and the person resets the data from the Studio.
 func (h *Host) dataNoteFor(p store.Project) string {
-	if h.dataSpec(p) == nil {
+	spec := h.dataSpec(p)
+	if spec == nil {
 		return ""
 	}
-	return previewDataNote
+	return "[VibeChat host note] The preview has its own database (gitignored, outside your work folder) that the starter fills from its seeds " +
+		"only while a table is empty, so a changed seed does not change a site that already ran. You cannot see or reset it. " +
+		"Put demo content in the seed source (" + spec.Seed + "), " +
+		"never hardcode it in templates or code to make the preview look right. After you change seeds, tell the person to use the database icon in the Studio's Preview " +
+		"(\"Reset preview data\": it backs the data up, wipes it and restarts the preview so the seeds run again).\n\n"
 }

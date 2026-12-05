@@ -82,7 +82,11 @@ func (h *Host) toolchainNote(p store.Project) string {
 	if !cargo && !goProj && !css {
 		return ""
 	}
-	return agenttools.Current().Note(cargo, goProj, css, agenttools.HasTool("make"), agenttools.HasTool("rg"))
+	goPkg := ""
+	if goProj {
+		goPkg = agenttools.GoPackage(p.Path)
+	}
+	return agenttools.Current().Note(cargo, goProj, css, agenttools.HasTool("make"), agenttools.HasTool("rg"), goPkg)
 }
 
 // previewReport renders the files from the preview's current state: the status JSON, the build log and, for a

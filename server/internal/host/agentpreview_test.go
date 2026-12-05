@@ -233,3 +233,48 @@ func TestCargoAgentGetsTheToolchainNote(t *testing.T) {
 		t.Fatalf("a Vite project got a toolchain note: %q", got)
 	}
 }
+
+// A Go project's toolchain note follows the detected layout: root main.go (fastygo/laravel-starter) is
+// `go build -o site .` and `go run . dev --preset`, not ./cmd/site; the PocketBase templ path stays ./cmd/site.
+func TestGoAgentGetsTheLayoutToolchainNote(t *testing.T) {
+	fp := &recPreview{fakePreview: fakePreview{st: PreviewStatus{Status: "running", Ready: true}}}
+	e := dataEnv(t, fp)
+	lid, ldir := dataProject(t, e, "go")
+	if err := os.WriteFile(filepath.Join(ldir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(ldir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ldir, "scripts", "css.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lproj, _ := e.host.opts.Store.Project(lid)
+	got := e.host.toolchainNote(lproj)
+	for _, want := range []string{"no network", "go build -o site .", "go run . dev --preset", "storage/app", "scripts/css.sh"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("root main.go note lacks %q: %q", want, got)
+		}
+	}
+	if strings.Contains(got, "go build -o site ./cmd/site") || strings.Contains(got, "pb_data") {
+		t.Fatalf("root main.go note uses the PocketBase path: %q", got)
+	}
+
+	gid, gdir := dataProject(t, e, "gotempl")
+	if err := os.MkdirAll(filepath.Join(gdir, "cmd", "site"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gdir, "cmd", "site", "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gproj, _ := e.host.opts.Store.Project(gid)
+	got = e.host.toolchainNote(gproj)
+	for _, want := range []string{"go build -o site ./cmd/site", "site dev --http", "pb_data"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("templ note lacks %q: %q", want, got)
+		}
+	}
+	if strings.Contains(got, "storage/app") || strings.Contains(got, "go run . dev") {
+		t.Fatalf("templ note uses the laravel-starter path: %q", got)
+	}
+}

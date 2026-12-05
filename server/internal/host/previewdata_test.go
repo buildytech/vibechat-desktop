@@ -49,9 +49,11 @@ func dataEnv(t *testing.T, fp *recPreview) testEnv {
 	e := newEnv(t, pinnedSeam(t), false)
 	g := miniTemplate
 	g.ID, g.Name, g.Runner, g.Tool, g.Dev = "gotempl", "Go", "go-templ", "go", []string{"{self}", "go-dev"}
+	lg := miniTemplate
+	lg.ID, lg.Name, lg.Runner, lg.Tool, lg.Dev = "go", "Go (root main)", "go-templ", "go", []string{"{self}", "go-dev"}
 	rs := miniTemplate
 	rs.ID, rs.Name, rs.Runner, rs.Tool, rs.Dev, rs.PublicOrigin = "rust", "Rust", "cargo", "cargo", []string{"{self}", "cargo-dev"}, true
-	e.host.opts.Templates = append(e.host.opts.Templates, g, rs)
+	e.host.opts.Templates = append(e.host.opts.Templates, g, lg, rs)
 	e.host.opts.Preview = fp
 	e.host.opts.LookPath = func(string) (string, error) { return "/usr/bin/tool", nil }
 	return e
@@ -392,11 +394,16 @@ func TestAgentGetsTheSeedNoteOnlyForAProjectWithAPreviewDatabase(t *testing.T) {
 	fp := &recPreview{fakePreview: fakePreview{st: PreviewStatus{Status: "running", Ready: true}}}
 	e := dataEnv(t, fp)
 	gid, _ := dataProject(t, e, "gotempl")
+	lid, ldir := dataProject(t, e, "go")
+	if err := os.WriteFile(filepath.Join(ldir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rid, _ := dataProject(t, e, "rust")
 	mid, _ := dataProject(t, e, "mini")
 	for _, tc := range []struct {
 		pid  string
-		want bool
-	}{{gid, true}, {mid, false}} {
+		want string // seed snippet, or empty when no note
+	}{{gid, "internal/seed"}, {lid, "database/seeders (Go)"}, {rid, "database/seeders and the preset"}, {mid, ""}} {
 		_, s := call(t, e.host, "POST", "/projects/"+tc.pid+"/agent/sessions", nil)
 		sid := s["session"].(map[string]any)["id"].(string)
 		before := len(e.agent.prompts)
@@ -404,11 +411,20 @@ func TestAgentGetsTheSeedNoteOnlyForAProjectWithAPreviewDatabase(t *testing.T) {
 			t.Fatalf("%d %v", code, out)
 		}
 		got := e.agent.prompts[before]
-		if has := strings.Contains(got, "Reset preview data"); has != tc.want {
-			t.Fatalf("note in the prompt = %v, want %v: %q", has, tc.want, got)
+		if has := strings.Contains(got, "Reset preview data"); has != (tc.want != "") {
+			t.Fatalf("note in the prompt = %v, want %q: %q", has, tc.want, got)
 		}
-		if tc.want && (!strings.Contains(got, "internal/seed") || !strings.Contains(got, "never hardcode")) {
-			t.Fatalf("the note names the seed source: %q", got)
+		if tc.want == "" {
+			continue
+		}
+		if !strings.Contains(got, tc.want) || !strings.Contains(got, "never hardcode") {
+			t.Fatalf("the note names the seed source %q: %q", tc.want, got)
+		}
+		if tc.want == "database/seeders (Go)" && strings.Contains(got, "internal/seed") {
+			t.Fatalf("root-main Go note still names internal/seed: %q", got)
+		}
+		if tc.want == "internal/seed" && strings.Contains(got, "database/seeders (Go)") {
+			t.Fatalf("templ note names the laravel-starter seed: %q", got)
 		}
 	}
 }

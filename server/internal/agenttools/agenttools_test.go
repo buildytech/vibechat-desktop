@@ -111,7 +111,7 @@ func TestAgentToolchain(t *testing.T) {
 
 func TestNote(t *testing.T) {
 	tc := Toolchain{Cargo: true, Tailwind: "/x/tailwindcss-4.3.5"}
-	n := tc.Note(true, false, true, true, true)
+	n := tc.Note(true, false, true, true, true, "")
 	for _, want := range []string{"[VibeChat host note]", "no network", "do not ask for network", "cargo", "make", "rg",
 		"Tailwind 4.3.5", "make check", "pipefail", "scripts/css.sh", "build.log"} {
 		if !strings.Contains(n, want) {
@@ -121,11 +121,59 @@ func TestNote(t *testing.T) {
 	if strings.Contains(n, "/x/") {
 		t.Errorf("the note carries a host path: %s", n)
 	}
-	if (Toolchain{}).Note(false, false, false, false, false) != "" {
+	if (Toolchain{}).Note(false, false, false, false, false, "") != "" {
 		t.Error("a note with nothing in it")
 	}
-	if n := (Toolchain{}).Note(true, false, false, false, false); !strings.Contains(n, "no cargo yet") || !strings.Contains(n, "cargo check") {
+	if n := (Toolchain{}).Note(true, false, false, false, false, ""); !strings.Contains(n, "no cargo yet") || !strings.Contains(n, "cargo check") {
 		t.Errorf("no cargo: %s", n)
+	}
+}
+
+func TestNoteGoLayouts(t *testing.T) {
+	tc := Toolchain{Go: true, Tailwind: "/x/tailwindcss-4.3.5"}
+	root := tc.Note(false, true, true, true, true, ".")
+	for _, want := range []string{"[VibeChat host note]", "no network", "go", "go vet", "go build -o site .",
+		"go run . dev --preset", "--port", "storage/app", "not `./cmd/site`", "scripts/css.sh"} {
+		if !strings.Contains(root, want) {
+			t.Errorf("root main.go note lacks %q:\n%s", want, root)
+		}
+	}
+	if strings.Contains(root, "go build -o site ./cmd/site") || strings.Contains(root, "pb_data") {
+		t.Errorf("root main.go note must not use the PocketBase path:\n%s", root)
+	}
+	templ := tc.Note(false, true, false, false, true, "./cmd/site")
+	for _, want := range []string{"go vet", "go build -o site ./cmd/site", "site dev --http", "pb_data"} {
+		if !strings.Contains(templ, want) {
+			t.Errorf("templ note lacks %q:\n%s", want, templ)
+		}
+	}
+	if strings.Contains(templ, "go build -o site .") && !strings.Contains(templ, "go build -o site ./cmd/site") {
+		t.Errorf("templ note lost ./cmd/site:\n%s", templ)
+	}
+	if strings.Contains(templ, "storage/app") || strings.Contains(templ, "go run . dev") {
+		t.Errorf("templ note must not use the laravel-starter path:\n%s", templ)
+	}
+}
+
+func TestGoPackage(t *testing.T) {
+	dir := t.TempDir()
+	if GoPackage(dir) != "." {
+		t.Fatalf("empty dir: %q", GoPackage(dir))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if GoPackage(dir) != "." {
+		t.Fatalf("root main.go: %q", GoPackage(dir))
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "site"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cmd", "site", "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if GoPackage(dir) != "./cmd/site" {
+		t.Fatalf("cmd/site wins: %q", GoPackage(dir))
 	}
 }
 

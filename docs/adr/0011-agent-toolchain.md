@@ -60,9 +60,13 @@ What the reproduction on the box showed (Cursor SDK bridge 1.2.0, its `cursorsan
    second `cargo build` of a fresh import.
 5. **The agent is told, not left to search.** The host note in front of the prompt of a Cargo, Go or CSS-step project
    lists what is on PATH, says the shell is offline and must not ask for network, names the checks to run (`make
-   check` / `cargo check` / `go vet`), warns against piping gate scripts without `pipefail`, and says that the host
-   runs the CSS step before every preview build while the agent should run `scripts/css.sh` itself and keep the
-   regenerated CSS.
+   check` / `cargo check` / `go vet`), and for a Go project names the build and start commands of the detected layout
+   (`cmd/site/main.go` present: `go build -o site ./cmd/site` and `site dev --http`, PocketBase data in
+   `.vibechat/pb_data`; otherwise a root `main.go` as in fastygo/laravel-starter: `go build -o site .` and
+   `go run . dev --preset <preset> --port <port>`, SQLite in `storage/app`). It warns against piping gate scripts
+   without `pipefail`, and says that the host runs the CSS step before every preview build while the agent should run
+   `scripts/css.sh` itself and keep the regenerated CSS. `vibechat-server doctor` still probes tools in the shell, not
+   a project's layout.
 6. **`vibechat-server doctor` probes the real shell.** The new `agent shell` check runs a script in the bundled
    `cursorsandbox` with the policy the SDK would build (`sandbox.ShellPolicy` mirrors SDK 1.2.0's policy builder) and
    reports network, `make`, `rg`, `cargo`, `CARGO_HOME`, Tailwind, Go and the C headers. CI's provision job greps it.

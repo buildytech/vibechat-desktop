@@ -12,8 +12,9 @@
 //   - the standalone Tailwind CLI, pinned and SHA-256 checked (TailwindVersion), downloaded into the tools cache when
 //     a project with a CSS step (scripts/css.sh) installs, and passed as TAILWIND / TAILWIND_VERSION, which the
 //     starters' scripts/css.sh read before they would download one;
-//   - Go (templ projects): the pinned toolchain read-only, the module cache read-only with GOPROXY=off and
-//     GOFLAGS=-mod=mod, a writable build cache of the agents' own.
+//   - Go (PocketBase templ at ./cmd/site, or a root main.go as in fastygo/laravel-starter): the pinned
+//     toolchain read-only, the module cache read-only with GOPROXY=off and GOFLAGS=-mod=mod, a writable
+//     build cache of the agents' own.
 //
 // Nothing here holds a secret: these are paths and pinned versions.
 package agenttools
@@ -266,9 +267,20 @@ func Agent(rustCache string, rustRoots []string, cargoReady bool, goCache, tools
 	return t
 }
 
+// GoPackage is the package a Go project's preview builds, from the project's files (the same rule as godev):
+// "./cmd/site" when cmd/site/main.go exists (PocketBase templ), otherwise "." (a root main.go, as in
+// fastygo/laravel-starter).
+func GoPackage(dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, "cmd", "site", "main.go")); err == nil {
+		return "./cmd/site"
+	}
+	return "."
+}
+
 // Note is the toolchain part of the agent's host note: what is on PATH, that it is offline, how to run the checks, and
-// that the host runs the CSS step itself. cargoProject / goProject / cssStep describe the project.
-func (t Toolchain) Note(cargoProject, goProject, cssStep bool, hasMake, hasRg bool) string {
+// that the host runs the CSS step itself. cargoProject / goProject / cssStep describe the project. goPkg is GoPackage
+// of the project when goProject is set, else unused.
+func (t Toolchain) Note(cargoProject, goProject, cssStep bool, hasMake, hasRg bool, goPkg string) string {
 	var have []string
 	if cargoProject {
 		if t.Cargo {
@@ -308,6 +320,13 @@ func (t Toolchain) Note(cargoProject, goProject, cssStep bool, hasMake, hasRg bo
 		b.WriteString("Run the project's checks yourself: `make check`, `make test`, `make verify` (snapshots: `make snapshots`). ")
 	case cargoProject:
 		b.WriteString("Run the project's checks yourself: `cargo check`, `cargo test`, `scripts/verify.sh`. ")
+	case goProject && goPkg == "./cmd/site":
+		b.WriteString("Run the project's checks yourself: `go vet ./...`, `go test ./...`. " +
+			"Build with `go build -o site ./cmd/site`. The preview starts `site dev --http 127.0.0.1:<port>` (PocketBase data in `.vibechat/pb_data`). ")
+	case goProject && goPkg == ".":
+		b.WriteString("Run the project's checks yourself: `go vet ./...`, `go test ./...`. " +
+			"This project has `main.go` at the root, not `./cmd/site`. Build with `go build -o site .`. " +
+			"Start a local site with `go run . dev --preset <preset> --port <port>` (SQLite in `storage/app`). ")
 	case goProject:
 		b.WriteString("Run the project's checks yourself: `go vet ./...`, `go test ./...`. ")
 	}

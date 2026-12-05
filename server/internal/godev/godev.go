@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 	"github.com/buildytech/vibechat-desktop/server/internal/cssstep"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
@@ -51,12 +52,7 @@ const (
 // sitePackage is the package go-dev builds and the layout it serves: the PocketBase templ starter is
 // ./cmd/site (dev --http, data in .vibechat/pb_data); a project with main.go at the root and no cmd/site
 // (fastygo/laravel-starter) is "." (dev --port, SQLite in storage/app, migrate and seed on boot).
-func sitePackage(dir string) string {
-	if _, err := os.Stat(filepath.Join(dir, "cmd", "site", "main.go")); err == nil {
-		return "./cmd/site"
-	}
-	return "."
-}
+func sitePackage(dir string) string { return agenttools.GoPackage(dir) }
 
 // Run builds, serves and rebuilds until ctx ends.
 func Run(ctx context.Context, o Options) error {

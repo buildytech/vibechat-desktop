@@ -6,9 +6,9 @@ Status: accepted (owner request of 2026-12-06, epic item 4 from the session audi
 ## Context
 
 A starter keeps the data of its preview in a database next to the project, out of git, and fills it from its seeds only
-while its tables are empty: PocketBase's `pb_data` for the Go starter (`site dev` migrates and seeds a collection that is
-empty), SQLite for the Rust starter (`site` runs `migrate --force` and `db:seed --force` before it serves, and a seed
-fills a table only while it is empty). After the first run the seeds never run again. In the audit session the agent
+while its tables are empty: PocketBase's `pb_data` for the templ starter (`site dev` migrates and seeds a collection that is
+empty), SQLite in `storage/app` for the Rust starter and for a Go project with `main.go` at the root (`site` runs
+`migrate --force` and `db:seed --force` before it serves, and a seed fills a table only while it is empty). After the first run the seeds never run again. In the audit session the agent
 could not see that database, could not reset it, and so wrote the demo cards into templates and code: the admin (the
 database) and the site (the code) diverged.
 
@@ -17,9 +17,10 @@ database) and the site (the code) diverged.
 ### The host resets the data; the agent edits the seeds
 
 No agent tool exists (the agent has no channel to the host, only files in its work folder), so the agent is told, in a
-host note in front of its prompt, where the seed source is (Go: `internal/seed`; Rust: `database/seeders` and the
-preset's `seed()` in `src/presets`), that it cannot see or reset the preview database, that it must change seeds and
-never hardcode demo content, and that the person resets the data from the Studio. `.vibechat/preview-status.json` gets a
+host note in front of its prompt, where the seed source of this layout is (PocketBase templ: `internal/seed`; Go
+laravel-starter: `database/seeders`; Rust: `database/seeders` and the preset's `seed()` in `src/presets`), that it cannot
+see or reset the preview database, that it must change seeds and never hardcode demo content, and that the person resets
+the data from the Studio. `.vibechat/preview-status.json` gets a
 `data` object (kind, number of backups, last reset) for projects that have a database.
 
 ### What has a database
