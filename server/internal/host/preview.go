@@ -145,6 +145,9 @@ func (h *Host) previewStatus(w http.ResponseWriter, _ *http.Request, prm Params)
 		WriteJSON(w, http.StatusOK, out)
 		return
 	}
+	if d := h.dataSummary(p); d != nil {
+		out["data"] = d // the preview has a database the Studio can reset (preview-data routes)
+	}
 	st := h.opts.Preview.Status(p.ID)
 	if st.URL != "" {
 		out["previewUrl"] = st.URL

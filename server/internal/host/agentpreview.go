@@ -63,6 +63,7 @@ func (h *Host) hasDevPreview(p store.Project) bool {
 
 // promptFor is the text the agent gets: the user's message, with a note in front for a project that has a preview.
 func (h *Host) promptFor(p store.Project, text string) string {
+	text = h.dataNoteFor(p) + text // a project with a preview database: where its seed data lives (previewdata.go)
 	switch {
 	case h.publicOrigin(p):
 		return previewAgentNote + text
@@ -87,6 +88,9 @@ func (h *Host) previewReport(p store.Project, workDir string) (statusJSON, build
 		Compiled int            `json:"compiled,omitempty"`
 		Error    string         `json:"error,omitempty"`
 		Build    map[string]any `json:"build,omitempty"`
+		// Data is the preview database the person can reset from the Studio (previewdata.go): its kind, how many backups
+		// exist and the last reset or restore; absent for a project without one.
+		Data map[string]any `json:"data,omitempty"`
 		// HeartbeatAt moves every few seconds while the host is alive and says nothing about the build; UpdatedAt is its
 		// older name, kept for readers that already use it.
 		HeartbeatAt string            `json:"heartbeatAt"`
@@ -109,6 +113,7 @@ func (h *Host) previewReport(p store.Project, workDir string) (statusJSON, build
 		st.Workspace = map[string]any{"worktree": true, "previewBuildsFrom": "the project folder (main branch)",
 			"yourChanges": "reach the preview when this run ends: the host commits your worktree and merges it into main, then the build runs"}
 	}
+	st.Data = h.dataSummary(p)
 	var raw string
 	if h.opts.Preview != nil {
 		ps := h.opts.Preview.Status(p.ID)

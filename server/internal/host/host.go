@@ -118,6 +118,7 @@ func New(opts Options) *Host {
 	h.registerFiles()
 	h.registerAgent()
 	h.registerPreview()
+	h.registerPreviewData()
 	return h
 }
 
