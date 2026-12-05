@@ -154,6 +154,8 @@ func TestFingerprintIgnoresGeneratedAndOutput(t *testing.T) {
 	write(t, dir, "sections_gen.go", "package a")
 	write(t, dir, ".vibechat/bin/site", "x")
 	write(t, dir, ".git/HEAD", "x")
+	write(t, dir, "storage/app/database.sqlite", "x")
+	write(t, dir, ".tools/tailwindcss-4.3.5", "x")
 	if Fingerprint(dir) != before {
 		t.Fatal("generated files or output changed the fingerprint")
 	}
@@ -182,5 +184,70 @@ func TestBuildingPageWaitUi(t *testing.T) {
 	}
 	if strings.Contains(buildingPage, "percent complete") || strings.Contains(buildingPage, "% complete") {
 		t.Fatal("building page must not invent a percentage")
+	}
+}
+
+func TestSitePackage(t *testing.T) {
+	dir := t.TempDir()
+	if sitePackage(dir) != "." {
+		t.Fatal("empty dir: want .")
+	}
+	write(t, dir, "main.go", "package main\n")
+	if sitePackage(dir) != "." {
+		t.Fatal("root main.go: want .")
+	}
+	write(t, dir, "cmd/site/main.go", "package main\n")
+	if sitePackage(dir) != "./cmd/site" {
+		t.Fatal("cmd/site/main.go must win")
+	}
+}
+
+const rootMain = `package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+)
+
+func main() {
+	port := "0"
+	for i, a := range os.Args {
+		if a == "--port" && i+1 < len(os.Args) {
+			port = os.Args[i+1]
+		}
+	}
+	http.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200); fmt.Fprint(w, "ok") })
+	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "root "+os.Getenv("PORT")) })
+	_ = http.ListenAndServe("127.0.0.1:"+port, nil)
+}
+`
+
+// TestRunRootMainServesWithPort: a project with main.go at the root (laravel-starter layout) is
+// built as "." and started with `dev --port N`.
+func TestRunRootMainServesWithPort(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is required")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Go projects run on the Linux server")
+	}
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module example.com/site\n\ngo 1.22\n")
+	write(t, dir, "Makefile", "PRESET ?= corporate\n")
+	write(t, dir, "main.go", rootMain)
+	port := freePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{Dir: dir, Port: port, Cache: t.TempDir(), Poll: 200 * time.Millisecond, Out: io.Discard})
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitFor(t, port, http.StatusOK, "root")
+	if ready := phaseIs(t, dir, buildstate.Ready); ready.Error != "" {
+		t.Fatalf("ready: %+v", ready)
 	}
 }

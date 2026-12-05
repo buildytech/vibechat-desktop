@@ -56,16 +56,24 @@ type previewDataSpec struct {
 // previewDataSpecFor answers the spec of a template's runner, nil for a template without a preview database (Vite
 // projects, the empty one).
 func previewDataSpecFor(tpl templates.Profile) *previewDataSpec {
-	switch tpl.Runner {
-	case "go-templ":
+	switch {
+	case tpl.Runner == "go-templ" && tpl.ID == "go":
+		// fastygo/laravel-starter (and the same layout): SQLite in storage/app, seeded on boot.
+		return sqlitePreviewData("database/seeders (Go): the site runs `migrate --force` and `db:seed --force` before it serves, and a seed fills a table only while it is empty")
+	case tpl.Runner == "go-templ":
 		return &previewDataSpec{Kind: "pocketbase", Dir: ".vibechat/pb_data", Skip: []string{"backups"},
 			Seed: "internal/seed (Go): `site dev` migrates and seeds a collection only while it is empty"}
-	case "cargo":
-		return &previewDataSpec{Kind: "sqlite",
-			Files: []string{"storage/app/database.sqlite", "storage/app/database.sqlite-wal", "storage/app/database.sqlite-shm", "storage/app/database.sqlite-journal"},
-			Seed:  "database/seeders and the preset's seed() in src/presets (Rust): the site runs `migrate --force` and `db:seed --force` before it serves, and a seed fills a table only while it is empty"}
+	case tpl.Runner == "cargo":
+		return sqlitePreviewData("database/seeders and the preset's seed() in src/presets (Rust): the site runs `migrate --force` and `db:seed --force` before it serves, and a seed fills a table only while it is empty")
 	}
 	return nil
+}
+
+// sqlitePreviewData is the SQLite files of a Laravel-style starter (Rust or Go), under storage/app.
+func sqlitePreviewData(seed string) *previewDataSpec {
+	return &previewDataSpec{Kind: "sqlite",
+		Files: []string{"storage/app/database.sqlite", "storage/app/database.sqlite-wal", "storage/app/database.sqlite-shm", "storage/app/database.sqlite-journal"},
+		Seed:  seed}
 }
 
 // dataBackup is manifest.json of a backup folder (.vibechat/backups/<id>/).

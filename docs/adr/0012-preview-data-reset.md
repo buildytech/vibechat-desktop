@@ -28,12 +28,12 @@ Decided by the template's runner (`server/internal/host/previewdata.go`, `previe
 
 | Runner | Kind | Data | Wiped as |
 | --- | --- | --- | --- |
-| `go-templ` | `pocketbase` | `.vibechat/pb_data/` (data.db, auxiliary.db, WAL and SHM files, `storage/` uploads) | the folder's content, except PocketBase's own `backups/` |
-| `cargo` | `sqlite` | `storage/app/database.sqlite` and its `-wal`, `-shm`, `-journal` files | those files; `app.key`, `media/` and the rest of `storage/app` stay |
+| `go-templ` (profile `templ`) | `pocketbase` | `.vibechat/pb_data/` (data.db, auxiliary.db, WAL and SHM files, `storage/` uploads) | the folder's content, except PocketBase's own `backups/` |
+| `go-templ` (profile `go`) and `cargo` | `sqlite` | `storage/app/database.sqlite` and its `-wal`, `-shm`, `-journal` files | those files; `app.key`, `media/` and the rest of `storage/app` stay |
 | `vite-bun`, `none` | none | | the action is hidden; the routes answer `{ supported: false }` (GET) or 409 (POST) |
 
-A Rust project that points the database elsewhere (`DATABASE_URL`, `APP_DATA_DIR` in its `.env`, PostgreSQL) is not
-covered: the reset would find no files and only restart the preview. A Vite project, and a Rust project with PostgreSQL,
+A Rust or Go (laravel-starter) project that points the database elsewhere (`DATABASE_URL`, `APP_DATA_DIR` in its `.env`, PostgreSQL) is not
+covered: the reset would find no files and only restart the preview. A Vite project, and a project with PostgreSQL,
 have nothing to reset here.
 
 ### Routes (in the studio seam, `packages/agent-contract/src/host.ts`)

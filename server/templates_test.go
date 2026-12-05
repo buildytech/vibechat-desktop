@@ -27,9 +27,19 @@ func TestTemplatesEmbedded(t *testing.T) {
 			continue
 		}
 		if p.Hidden {
-			// The built-in Rust profile (ADR 0005): reached by a Cargo import only, no files of its own.
-			if p.ID != "rust" || p.Runner != "cargo" || p.Tool != "cargo" || !p.Enabled || len(p.Dev) == 0 || len(p.Build) == 0 {
-				t.Errorf("rust: unexpected hidden profile %+v", p)
+			switch p.ID {
+			case "rust":
+				// Reached by a Cargo import only, no files of its own (ADR 0005).
+				if p.Runner != "cargo" || p.Tool != "cargo" || !p.Enabled || len(p.Dev) == 0 || len(p.Build) == 0 {
+					t.Errorf("rust: unexpected hidden profile %+v", p)
+				}
+			case "go":
+				// Reached by a root-main.go import only (fastygo/laravel-starter); reuses go-dev.
+				if p.Runner != "go-templ" || p.Tool != "go" || !p.Enabled || !p.PublicOrigin || len(p.Dev) == 0 || len(p.Build) == 0 {
+					t.Errorf("go: unexpected hidden profile %+v", p)
+				}
+			default:
+				t.Errorf("unexpected hidden profile %+v", p)
 			}
 			continue
 		}

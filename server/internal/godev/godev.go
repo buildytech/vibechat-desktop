@@ -1,8 +1,10 @@
-// Package godev is the live preview loop of a Go templ project (`vibechat-server go-dev --port N`, the go-templ
+// Package godev is the live preview loop of a Go project (`vibechat-server go-dev --port N`, the go-templ
 // runner's dev argv). It runs inside the tools jail in the project folder: build (go generate when the project has
-// //go:generate lines, templ generate when a .templ is newer than its _templ.go, go build), run the site on
-// 127.0.0.1:PORT with its PocketBase data in .vibechat/pb_data, and rebuild on change. One Go build at a time on the
-// server (golock); a failed rebuild keeps the running site, a failed first build serves the build log instead.
+// //go:generate lines, templ generate when a .templ is newer than its _templ.go, the CSS step, go build), run the
+// site, and rebuild on change. A PocketBase templ project is built as ./cmd/site and served with --http and
+// SITE_DATA_DIR=.vibechat/pb_data; a project with main.go at the root (fastygo/laravel-starter) is built as "." and
+// served with `dev --port` (migrate and seed run on boot). One Go build at a time on the server (golock); a failed
+// rebuild keeps the running site, a failed first build serves the build log instead.
 package godev
 
 import (
@@ -45,6 +47,16 @@ const (
 	binDir  = ".vibechat/bin"
 	dataDir = ".vibechat/pb_data"
 )
+
+// sitePackage is the package go-dev builds and the layout it serves: the PocketBase templ starter is
+// ./cmd/site (dev --http, data in .vibechat/pb_data); a project with main.go at the root and no cmd/site
+// (fastygo/laravel-starter) is "." (dev --port, SQLite in storage/app, migrate and seed on boot).
+func sitePackage(dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, "cmd", "site", "main.go")); err == nil {
+		return "./cmd/site"
+	}
+	return "."
+}
 
 // Run builds, serves and rebuilds until ctx ends.
 func Run(ctx context.Context, o Options) error {
@@ -208,7 +220,7 @@ func (l *loop) build(ctx context.Context) (string, error) {
 		return err.Error(), err
 	}
 	next := filepath.Join(binDir, "site.next")
-	if err := run("go", "build", "-p", strconv.Itoa(buildProcs()), "-o", next, "./cmd/site"); err != nil {
+	if err := run("go", "build", "-p", strconv.Itoa(buildProcs()), "-o", next, sitePackage(l.o.Dir)); err != nil {
 		return out.String(), err
 	}
 	if err := os.Rename(filepath.Join(l.o.Dir, next), filepath.Join(l.o.Dir, binDir, "site")); err != nil {
@@ -230,7 +242,16 @@ var presetRe = regexp.MustCompile(`(?m)^PRESET\s*\?=\s*([a-z]+)\s*$`)
 
 func (l *loop) start() error {
 	l.closeError()
-	args := []string{"dev", "--http", "127.0.0.1:" + strconv.Itoa(l.o.Port)}
+	port := strconv.Itoa(l.o.Port)
+	var args, extraEnv []string
+	if sitePackage(l.o.Dir) == "./cmd/site" {
+		args = []string{"dev", "--http", "127.0.0.1:" + port}
+		extraEnv = []string{"SITE_DATA_DIR=" + filepath.Join(l.o.Dir, dataDir)}
+	} else {
+		// Laravel Go and the same layout: `site dev --port N` (SERVER_PORT / PORT; migrate and seed on boot).
+		args = []string{"dev", "--port", port}
+		extraEnv = []string{"PORT=" + port, "HOST=127.0.0.1"}
+	}
 	if raw, err := os.ReadFile(filepath.Join(l.o.Dir, "Makefile")); err == nil {
 		if m := presetRe.FindSubmatch(raw); m != nil {
 			args = append(args, "--preset", string(m[1]))
@@ -240,7 +261,7 @@ func (l *loop) start() error {
 	l.siteOut.Reset()
 	c := procgroup.Command(filepath.Join(l.o.Dir, binDir, "site"), args...)
 	c.Dir, c.Stdout, c.Stderr = l.o.Dir, io.MultiWriter(l.o.Out, l.siteOut), io.MultiWriter(l.o.Out, l.siteOut)
-	c.Env = append(os.Environ(), "SITE_DATA_DIR="+filepath.Join(l.o.Dir, dataDir))
+	c.Env = append(os.Environ(), extraEnv...)
 	if err := c.Start(); err != nil {
 		return err
 	}
@@ -308,7 +329,7 @@ func (l *loop) closeError() {
 // skipDir are folders that never change the build.
 func skipDir(name string) bool {
 	switch name {
-	case ".git", ".vibechat", "node_modules", "pb_data", "bin", ".cursor", "skills", "deploy":
+	case ".git", ".vibechat", "node_modules", "pb_data", "bin", ".cursor", "skills", "deploy", "storage", ".tools", "target":
 		return true
 	}
 	return false

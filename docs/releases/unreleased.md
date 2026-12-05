@@ -9,5 +9,6 @@
 
 ### Fixed
 
-- **A Cargo project that also has `ui8kit.config.json` imports as rust.** The current fastyrusty/starter ships `ui8kit.config.json` / `ui8kit.lock.json` (framework minijinja) next to `Cargo.toml`, and Detect used to leave it unclaimed so the Vite check refused it. `Cargo.toml`, and `go.mod` for a Go starter, now win over the Vite heuristics; a Vite project without those files is unchanged.
+- **A Cargo project that also has `ui8kit.config.json` imports as rust.** The current fastyrusty/starter ships `ui8kit.config.json` / `ui8kit.lock.json` (framework minijinja) next to `Cargo.toml`, and Detect used to leave it unclaimed so the Vite check refused it. The plain ZIP (no `buildy.pack.v1` manifest) now imports as rust: `Cargo.toml` wins over the Vite heuristics; a Vite project without `Cargo.toml` or `go.mod` is unchanged.
+- **The current fastygo/laravel-starter ZIP imports as a Go project.** It has `main.go` at the root (not `cmd/site`) and `ui8kit.config.json` (framework htmltemplate). A new hidden `go` profile reuses the go-templ runner: go-dev builds `.`, starts `site dev --port` (migrate and seed on boot), and preview data reset wipes the SQLite files in `storage/app` the same way as a Cargo project. The PocketBase templ starter (`cmd/site/main.go`) is unchanged.
 - **The project ZIP no longer carries the host's `.vibechat` folder.** It held the build state and log and, for a Go project, the preview binary and the PocketBase database of the preview (demo credentials included).

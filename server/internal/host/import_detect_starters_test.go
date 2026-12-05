@@ -8,7 +8,7 @@ import (
 )
 
 // Starter fixtures are minimal layouts of the current public ZIPs (see testdata/starters/README.md).
-// Detect only: they are not a full import (the Go laravel starter is not the PocketBase templ template).
+// Detect only (full import is covered live): the Go laravel starter is the go adapter, not templ.
 
 func loadStarterFixture(t *testing.T, name string) *importInput {
 	t.Helper()
@@ -57,10 +57,10 @@ func TestDetectCurrentStarterZips(t *testing.T) {
 		t.Fatalf("fastyrusty/starter: got %s/%s, want rust/cargo", rust.ID(), rust.Runner())
 	}
 
-	// fastygo/laravel-starter @ 8090cafa9dbd912e2d596b5a27698d0b7fa2727d: go.mod + ui8kit.config.json (htmltemplate).
+	// fastygo/laravel-starter @ 8090cafa9dbd912e2d596b5a27698d0b7fa2727d: go.mod + main.go + ui8kit.config.json (htmltemplate).
 	goSt := mustSelect(t, loadStarterFixture(t, "fastygo-laravel-starter"))
-	if goSt.ID() != "templ" || goSt.Runner() != "go-templ" {
-		t.Fatalf("fastygo/laravel-starter: got %s/%s, want templ/go-templ", goSt.ID(), goSt.Runner())
+	if goSt.ID() != "go" || goSt.Runner() != "go-templ" {
+		t.Fatalf("fastygo/laravel-starter: got %s/%s, want go/go-templ", goSt.ID(), goSt.Runner())
 	}
 }
 
@@ -97,15 +97,26 @@ func TestDetectPriorityCargoGoOverVite(t *testing.T) {
 		t.Fatalf("Cargo.toml + svelte ui8kit.config.json: got %s", a.ID())
 	}
 
-	// go.mod + a svelte-looking config still goes to templ.
+	// go.mod + root main.go + a svelte-looking config still goes to go (not Vite).
 	goVite := rustInput(map[string]string{
 		"go.mod":             "module app\n\ngo 1.27\n",
 		"ui8kit.config.json": `{"framework":"svelte","runtime":"svelte","contractVersion":"2.0.0"}`,
 		"main.go":            "package main\nfunc main() {}\n",
 	})
 	a = mustSelect(t, goVite)
+	if a.ID() != "go" {
+		t.Fatalf("go.mod + main.go + svelte ui8kit.config.json: got %s", a.ID())
+	}
+
+	// go.mod + cmd/site/main.go (the PocketBase templ starter) stays templ, even with a UI8Kit config.
+	templVite := rustInput(map[string]string{
+		"go.mod":             "module app\n\ngo 1.27\n",
+		"ui8kit.config.json": `{"framework":"svelte","runtime":"svelte","contractVersion":"2.0.0"}`,
+		"cmd/site/main.go":   "package main\nfunc main() {}\n",
+	})
+	a = mustSelect(t, templVite)
 	if a.ID() != "templ" {
-		t.Fatalf("go.mod + svelte ui8kit.config.json: got %s", a.ID())
+		t.Fatalf("go.mod + cmd/site + svelte ui8kit.config.json: got %s", a.ID())
 	}
 
 	// Both Cargo.toml and go.mod: neither backend adapter claims it, and Vite must not either.

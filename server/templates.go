@@ -117,6 +117,20 @@ func rustProfile(r templates.Profile) templates.Profile {
 	return r
 }
 
+// goProfile is the host's own Go profile (not in the templates catalog): a project with main.go at the root
+// (fastygo/laravel-starter), imported into Empty. It reuses the go-templ runner (go-dev), which builds "." and
+// starts `dev --port`. No files (the ZIP is the project), not in the picker. PublicOrigin so APP_URL is the preview
+// origin, as for Cargo.
+func goProfile(r templates.Profile) templates.Profile {
+	r.ID, r.Name, r.Stack, r.Hidden, r.Enabled = "go", "Go", "Go · SQLite", true, true
+	r.Description = "A Go project imported as a ZIP (main.go at the root): go build, go-dev with --port for the preview."
+	r.Files = fstest.MapFS{}
+	r.Build = []string{"go", "build", "-o", ".vibechat/bin/site", "."}
+	r.DevEnv = map[string]string{"APP_URL": "{origin}", "TRUSTED_PROXIES": "127.0.0.1"}
+	r.PublicOrigin = true
+	return r
+}
+
 func sub(f fs.FS, dir string) fs.FS {
 	s, err := fs.Sub(f, dir)
 	if err != nil {
@@ -137,12 +151,17 @@ func Templates() []templates.Profile {
 
 // withBuiltins adds the host's own profiles the catalog does not have (a catalog entry with the same id wins).
 func withBuiltins(ts []templates.Profile) []templates.Profile {
+	have := map[string]bool{}
 	for _, t := range ts {
-		if t.Is("rust") {
-			return ts
-		}
+		have[t.ID] = true
 	}
-	return append(ts, rustProfile(runners()["cargo"]))
+	if !have["rust"] {
+		ts = append(ts, rustProfile(runners()["cargo"]))
+	}
+	if !have["go"] {
+		ts = append(ts, goProfile(runners()["go-templ"]))
+	}
+	return ts
 }
 
 func templatesFrom(raw []byte, files fs.FS, root string) ([]templates.Profile, error) {

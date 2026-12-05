@@ -36,9 +36,11 @@ type importAdapter interface {
 
 Detection: a `manifest.json` with `format: buildy.pack.v1` names the adapter by `framework` (unknown → 400 naming
 the frameworks this build imports); without one, the adapters detect in order: rust (`Cargo.toml` at the root and no
-`go.mod`; a UI8Kit config next to it, as in fastyrusty/starter, does not hand the ZIP to Vite), templ (a root `go.mod`
-and no `Cargo.toml`; same for a UI8Kit config, as in fastygo/laravel-starter), then svelte/react (the framework of a
-root `ui8kit.config.json`, as 0.2.7 and older Chat packs, only when there is no `Cargo.toml` or `go.mod`).
+`go.mod`; a UI8Kit config next to it, as in fastyrusty/starter, including framework `minijinja`, does not hand the ZIP
+to Vite), go (a root `go.mod` and `main.go` and no `cmd/site/main.go`, as in fastygo/laravel-starter, including
+framework `htmltemplate`), templ (a root `go.mod` and `cmd/site/main.go`, the PocketBase starter), then svelte/react
+(the framework of a root `ui8kit.config.json`, as 0.2.7 and older Chat packs, only when there is no `Cargo.toml` or
+`go.mod`).
 
 Adapters in 0.2.8:
 

@@ -173,8 +173,8 @@ in a Debian 13 Incus VM and in an Incus container inside it (`scripts/ci-server-
   back up the database (newest 5 kept in `.vibechat/backups`), wipe it and restart the preview so the starter seeds again; refused while an
   agent run is active: [ADR 0012](docs/adr/0012-preview-data-reset.md).
 - Import ZIP (`POST /projects/:id/import.zip`, an empty project): shared checks plus one adapter per framework
-  (svelte, react, templ, rust; `manifest.json` `buildy.pack.v1` names it, else `Cargo.toml` / `go.mod` win over the
-  Vite heuristics of `ui8kit.config.json`):
+  (svelte, react, templ, rust, go; `manifest.json` `buildy.pack.v1` names it, else `Cargo.toml`, a root `main.go`, or
+  `cmd/site` win over the Vite heuristics of `ui8kit.config.json`):
   [ADR 0001](docs/adr/0001-import-adapters-and-go-runner.md).
 - Package: `bash scripts/package-server.sh` → `dist/vibechat-server-linux-amd64.deb` (`/usr/lib/vibechat-server`,
   system user `vibechat`, `vibechat-server.service`, `vibechat-update.timer`, `vibechat-update-now.path`). The timer

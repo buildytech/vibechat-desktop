@@ -36,7 +36,7 @@ type importAdapter interface {
 }
 
 // importAdapters is the registry, in detection order.
-var importAdapters = []importAdapter{rustAdapter{}, templAdapter{}, viteAdapter{"svelte"}, viteAdapter{"react"}}
+var importAdapters = []importAdapter{rustAdapter{}, goAdapter{}, templAdapter{}, viteAdapter{"svelte"}, viteAdapter{"react"}}
 
 // phpFlightPlan: the next adapter (not part of this build). framework "php-flight" (Flight or Slim 4 on PHP 8.x):
 // Detect composer.json + public/index.php; Validate composer.json against an allowlist of packages from the
@@ -76,8 +76,8 @@ func newImportInput(files []importFile) *importInput {
 }
 
 // selectImportAdapter: a buildy.pack.v1 manifest names the framework; without one, the adapters detect in order
-// (Cargo.toml, then go.mod, then the Vite heuristics of ui8kit.config.json);
-// a ZIP no adapter claims gets the 0.2.7 message.
+// (Cargo.toml, then a Go project with main.go at the root, then go.mod of a templ project, then the Vite
+// heuristics of ui8kit.config.json); a ZIP no adapter claims gets the 0.2.7 message.
 func selectImportAdapter(in *importInput) (importAdapter, error) {
 	if looksLikeChatExport(in.files) {
 		return nil, importFail(http.StatusBadRequest, "This is a chat export (buildy.chat.v1 or buildy:v2), not a project ZIP")

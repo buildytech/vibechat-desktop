@@ -215,7 +215,7 @@ func TestImportChatSveltePackV1(t *testing.T) {
 }
 
 func TestImportAdapterRegistry(t *testing.T) {
-	if got := strings.Join(importAdapterIDs(), ","); got != "react,rust,svelte,templ" {
+	if got := strings.Join(importAdapterIDs(), ","); got != "go,react,rust,svelte,templ" {
 		t.Fatalf("adapters %s", got)
 	}
 	for _, a := range importAdapters {
