@@ -43,6 +43,10 @@ func ensureRust(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stderr, "ensure-rust: warning:", err) // the toolchain still installs; builds need cc
 	}
+	// make and rg for the agent's offline shell (ADR 0011): a warning, never a reason to keep the old toolchain.
+	if err := rustinstall.InstallAgentTools(ctx, stdout); err != nil {
+		fmt.Fprintln(stderr, "ensure-rust: warning:", err)
+	}
 	msg, err := rustinstall.Ensure(ctx, *root, rel, nil, func(s string) { fmt.Fprintln(stdout, s) })
 	if err != nil {
 		fmt.Fprintln(stderr, "ensure-rust:", err)

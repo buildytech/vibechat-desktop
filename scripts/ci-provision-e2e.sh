@@ -100,6 +100,9 @@ grep -qE '^ok +tools +.* bwrap ' <<<"$doc" || fail "doctor: project tools are no
 [ "$(ct readlink /var/lib/vibechat/.bun/bin/node)" = bun ] || fail "no node → bun in the container"
 ct dpkg-query -W -f '${Status}' unattended-upgrades | grep -q 'install ok installed' || fail "no unattended-upgrades in the container"
 ct sh -c 'command -v cc' >/dev/null || fail "no C compiler in the container (Rust projects, ADR 0005)"
+ct sh -c 'command -v make && command -v rg' >/dev/null || fail "no make or rg in the container (the agent's offline shell, ADR 0011)"
+# The agent's shell itself (the SDK sandbox helper, as a Cursor agent's shell runs): make, rg, the C headers, no network.
+grep -qE '^ok +agent shell +no network; .*make, rg, .*headers' <<<"$doc" || fail "doctor: the agent's shell lacks make, rg or the C headers, or reaches the network"
 [ "$(in_vm incus config get "$c" snapshots.schedule)" = @daily ] && [ "$(in_vm incus config get "$c" snapshots.expiry)" = 7d ] || fail "snapshot schedule"
 [ -n "$(in_vm swapon --noheadings --show=NAME)" ] || fail "no swap on the host"
 in_vm systemctl is-active -q vibechat-host-firewall.service || fail "the host firewall is not active"

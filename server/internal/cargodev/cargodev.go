@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
+	"github.com/buildytech/vibechat-desktop/server/internal/cssstep"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
@@ -65,13 +66,18 @@ func Run(ctx context.Context, o Options) error {
 	if o.Cargo == "" {
 		o.Cargo = "cargo"
 	}
-	l := &loop{o: o, rec: buildstate.New(o.Dir, "cargo-dev", func() string { return Fingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10}}
+	l := &loop{o: o, rec: buildstate.New(o.Dir, "cargo-dev", func() string { return Fingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10},
+		css: cssstep.Has(o.Dir)}
 	defer l.stop()
 	print := func(format string, a ...any) { fmt.Fprintf(o.Out, "cargo-dev: "+format+"\n", a...) }
-	last := Fingerprint(o.Dir)
-	// The first build of a Rust project takes minutes: the preview answers at once with the build status.
+	// The first build of a Rust project takes minutes: the preview answers at once with the build status. A failing
+	// CSS step does not hold the first start back (the committed CSS is served; the log says why).
 	l.serveStatus()
-	if log, err := l.build(ctx); err != nil {
+	log, err := l.build(ctx, l.css, true, true)
+	// The baseline is taken after the build: what the build itself wrote (Cargo.lock on a first build, the CSS the step
+	// rebuilt) is not a change to rebuild for.
+	last, lastStyle := l.fingerprints()
+	if err != nil {
 		print("build failed (serving the log until a build succeeds)")
 		l.setFailed(log)
 		l.rec.Fail(log)
@@ -89,19 +95,31 @@ func Run(ctx context.Context, o Options) error {
 			return nil
 		case <-t.C:
 		}
-		fp := Fingerprint(o.Dir)
-		if fp == last {
+		fp, style := l.fingerprints()
+		if fp == last && style == lastStyle {
 			continue
 		}
 		// Wait for the writes to settle (an agent edit is several files).
 		time.Sleep(300 * time.Millisecond)
-		last = Fingerprint(o.Dir)
-		print("change: rebuilding")
+		fp, style = l.fingerprints()
 		running := l.cmd != nil
+		rebuild := fp != last || !running
+		runCSS := l.css && style != lastStyle
+		if rebuild {
+			print("change: rebuilding")
+		} else {
+			print("change: styles or classes only, running the CSS step")
+		}
 		if !running {
 			l.serveStatus()
 		}
-		log, err := l.build(ctx)
+		log, err := l.build(ctx, runCSS, rebuild, false)
+		last, lastStyle = l.fingerprints()
+		if err == nil && !rebuild {
+			// The site reads its assets from disk in debug (ADR 0005, §6): the rebuilt CSS is live without a restart.
+			l.rec.Succeed()
+			continue
+		}
 		if err != nil {
 			print("rebuild failed; the previous build keeps running")
 			if !running {
@@ -128,6 +146,7 @@ type loop struct {
 	// rec is the build state and build.log (package buildstate); siteOut is the first output of the site after a start.
 	rec     *buildstate.Recorder
 	siteOut *buildstate.Tail
+	css     bool // the project has a CSS step (scripts/css.sh)
 
 	mu       sync.Mutex
 	srv      *http.Server
@@ -138,17 +157,39 @@ type loop struct {
 	since    time.Time
 }
 
-// build runs `cargo build` under the server's build lock; it answers the combined output.
-func (l *loop) build(ctx context.Context) (string, error) {
+// build runs the CSS step (css; outside the build lock, it takes a second) and then `cargo build` (cargo) under the
+// server's build lock; it answers the combined output. With tolerateCSS a failed CSS step is logged and the build goes
+// on (the first start serves the committed CSS); otherwise it fails the build and the running site stays.
+func (l *loop) build(ctx context.Context, css, cargo, tolerateCSS bool) (string, error) {
+	first := "Waiting for another build to finish"
+	if css {
+		first = cssstep.Step
+	}
 	l.mu.Lock()
-	l.building, l.failed, l.step, l.compiled, l.since = true, "", "Waiting for another build to finish", 0, time.Now()
+	l.building, l.failed, l.step, l.compiled, l.since = true, "", first, 0, time.Now()
 	l.mu.Unlock()
-	l.rec.Begin("Waiting for another build to finish")
+	l.rec.Begin(first)
 	defer func() {
 		l.mu.Lock()
 		l.building = false
 		l.mu.Unlock()
 	}()
+	var out bytes.Buffer
+	if css {
+		l.rec.Step(cssstep.Step, 0)
+		if err := cssstep.Run(ctx, l.o.Dir, io.MultiWriter(&out, l.o.Out, l.rec)); err != nil {
+			l.rec.Line(err.Error())
+			if !tolerateCSS {
+				return out.String() + err.Error() + "\n", err
+			}
+			l.rec.Line("warning: the first start goes on with the CSS in the project as it is")
+		}
+	}
+	if !cargo {
+		return out.String(), nil
+	}
+	l.setStep("Waiting for another build to finish")
+	l.rec.Step("Waiting for another build to finish", 0)
 	release, err := golock.Lock(ctx, l.o.Lock)
 	if err != nil {
 		l.rec.Line(err.Error())
@@ -157,7 +198,6 @@ func (l *loop) build(ctx context.Context) (string, error) {
 	defer release()
 	l.setStep("cargo build")
 	l.rec.Step("cargo build", 0)
-	var out bytes.Buffer
 	fmt.Fprintf(io.MultiWriter(&out, l.o.Out), "$ %s build\n", l.o.Cargo)
 	l.rec.Line("$ " + l.o.Cargo + " build")
 	c := procgroup.CommandContext(ctx, l.o.Cargo, "build")
@@ -369,6 +409,41 @@ func buildInput(name string) bool {
 		return true
 	}
 	return false
+}
+
+// fingerprints are the build inputs and, for a project with a CSS step, the CSS inputs.
+func (l *loop) fingerprints() (build, style string) {
+	if !l.css {
+		return Fingerprint(l.o.Dir), ""
+	}
+	return Fingerprint(l.o.Dir), StyleFingerprint(l.o.Dir)
+}
+
+// StyleFingerprint is the size and mtime of every input of the CSS step (cssstep.Input): stylesheets and the files
+// Tailwind scans for classes. The site's data folder (storage/) does not count.
+func StyleFingerprint(dir string) string {
+	var b strings.Builder
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != dir && (skipDir(d.Name()) || d.Name() == "storage") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !cssstep.Input(d.Name()) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		fmt.Fprintf(&b, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		return nil
+	})
+	return b.String()
 }
 
 // Fingerprint is the size and mtime of every build input (polling: inotify is not available in every jail).

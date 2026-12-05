@@ -199,3 +199,37 @@ func mustStored(t *testing.T, e testEnv, id string) store.Project {
 	}
 	return p
 }
+
+// A Cargo project's agent also gets the offline toolchain note (ADR 0011): no network, what is on PATH, run the checks
+// itself, the host runs the CSS step. A plain Vite project does not.
+func TestCargoAgentGetsTheToolchainNote(t *testing.T) {
+	fp := &fakePreview{st: PreviewStatus{Status: "running", Ready: true}}
+	e := cargoEnv(t, fp)
+	for i := range e.host.opts.Templates {
+		if e.host.opts.Templates[i].ID == "rust" {
+			e.host.opts.Templates[i].Tool = "cargo"
+		}
+	}
+	pid := rustProject(t, e)["id"].(string)
+	proj, _ := e.host.opts.Store.Project(pid)
+	if err := os.MkdirAll(filepath.Join(proj.Path, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj.Path, "scripts", "css.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := e.host.promptFor(proj, "hello")
+	if !strings.HasPrefix(got, previewAgentNote) || !strings.HasSuffix(got, "\n\nhello") {
+		t.Fatalf("prompt: %q", got)
+	}
+	for _, want := range []string{"no network", "do not search the disk", "cargo", "scripts/css.sh", "CSS step"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("toolchain note lacks %q: %q", want, got)
+		}
+	}
+	m := mustProject(t, e, "plain")["id"].(string)
+	plain, _ := e.host.opts.Store.Project(m)
+	if got := e.host.toolchainNote(plain); got != "" {
+		t.Fatalf("a Vite project got a toolchain note: %q", got)
+	}
+}

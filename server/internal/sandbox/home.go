@@ -32,13 +32,31 @@ func HookCommand(exe, event string) string {
 // and node and, on Linux, /proc (Bun's JavaScriptCore reads /proc/self/maps; without it bun aborts and `bun run`
 // cannot find package.json). Other processes' /proc entries stay closed: the sandbox may not ptrace-read outside
 // its domain, so e.g. the bridge's environment is not readable.
-func SandboxJSON(readPaths []string) []byte {
+func SandboxJSON(readPaths []string) []byte { return SandboxJSONWith(readPaths, nil) }
+
+// SandboxJSONWith is SandboxJSON plus writePaths: folders outside the workspace the agent's shell may write (ADR 0011:
+// the agents' shared CARGO_TARGET_DIR and Go build cache, never a project folder or the data folder's secrets).
+func SandboxJSONWith(readPaths, writePaths []string) []byte {
 	v := map[string]any{"readBoundary": "workspace", "networkAccess": false}
 	if len(readPaths) > 0 {
 		v["additionalReadPaths"] = readPaths
 	}
+	if len(writePaths) > 0 {
+		v["additionalReadwritePaths"] = writePaths
+	}
 	raw, _ := json.MarshalIndent(v, "", "  ")
 	return append(raw, '\n')
+}
+
+// WriteSandbox rewrites <home>/.cursor/sandbox.json (0600). The SDK reads it whenever it builds a shell's policy, so the
+// host refreshes it before every run: a toolchain installed after the server started (Rust on first use, the Tailwind
+// CLI) becomes readable without a restart.
+func WriteSandbox(home string, readPaths, writePaths []string) error {
+	dir := filepath.Join(home, ".cursor")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "sandbox.json"), SandboxJSONWith(readPaths, writePaths), 0o600)
 }
 
 // WriteHome writes <home>/.cursor/hooks.json and sandbox.json (0600) for exe.
@@ -58,7 +76,7 @@ func WriteHome(home, exe string, readPaths []string) error {
 	if err := os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "sandbox.json"), SandboxJSON(readPaths), 0o600)
+	return WriteSandbox(home, readPaths, nil)
 }
 
 // projectOverrides are workspace files that would change the agent's hooks, sandbox or permissions.

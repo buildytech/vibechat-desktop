@@ -226,7 +226,51 @@ func InstallCC(ctx context.Context, out io.Writer) error {
 		_, err := CC(nil)
 		return err
 	}
-	for _, argv := range [][]string{{"apt-get", "update", "-qq"}, {"apt-get", "install", "-y", "-qq", "--no-install-recommends", "gcc", "libc6-dev"}} {
+	if err := aptInstall(ctx, out, "gcc", "libc6-dev"); err != nil {
+		return err
+	}
+	_, err := CC(nil)
+	return err
+}
+
+// AgentPackages are the Debian packages of the agent's offline shell besides the compiler (ADR 0011), by the command
+// they bring: make (the starters' `make check`, `make verify`) and ripgrep (rg).
+var AgentPackages = map[string]string{"make": "make", "rg": "ripgrep"}
+
+// MissingAgentTools are the commands of AgentPackages that are not on PATH, in a stable order.
+func MissingAgentTools(look func(string) (string, error)) []string {
+	if look == nil {
+		look = exec.LookPath
+	}
+	var out []string
+	for _, tool := range []string{"make", "rg"} {
+		if _, err := look(tool); err != nil {
+			out = append(out, tool)
+		}
+	}
+	return out
+}
+
+// InstallAgentTools installs the missing AgentPackages with apt-get (root only: `ensure-rust`). Not from a package's
+// maintainer script (dpkg holds the apt lock there): it says so instead.
+func InstallAgentTools(ctx context.Context, out io.Writer) error {
+	missing := MissingAgentTools(nil)
+	if len(missing) == 0 {
+		return nil
+	}
+	var pkgs []string
+	for _, t := range missing {
+		pkgs = append(pkgs, AgentPackages[t])
+	}
+	if os.Geteuid() != 0 || os.Getenv("DPKG_MAINTSCRIPT_NAME") != "" {
+		return fmt.Errorf("the agent's shell lacks %s: run `sudo vibechat-server ensure-rust` or `sudo apt-get install %s`",
+			strings.Join(missing, ", "), strings.Join(pkgs, " "))
+	}
+	return aptInstall(ctx, out, pkgs...)
+}
+
+func aptInstall(ctx context.Context, out io.Writer, pkgs ...string) error {
+	for _, argv := range [][]string{{"apt-get", "update", "-qq"}, append([]string{"apt-get", "install", "-y", "-qq", "--no-install-recommends"}, pkgs...)} {
 		cmd := procgroup.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 		cmd.Stdout, cmd.Stderr = out, out
@@ -234,8 +278,7 @@ func InstallCC(ctx context.Context, out io.Writer) error {
 			return fmt.Errorf("%s: %v", strings.Join(argv, " "), err)
 		}
 	}
-	_, err := CC(nil)
-	return err
+	return nil
 }
 
 func tail(s string, n int) string {

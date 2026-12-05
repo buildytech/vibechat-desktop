@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"testing/fstest"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
@@ -46,12 +47,15 @@ func runners() map[string]templates.Profile {
 	if goCache != "" {
 		goEnv, goWritable = isolate.GoEnv(goCache), []string{goCache}
 	}
+	// The CSS step of the native dev loops (scripts/css.sh, ADR 0011) uses the host's pinned Tailwind CLI, read-only.
+	toolsEnv, toolsRO := cssTools()
+	goEnv = append(goEnv, toolsEnv...)
 	return map[string]templates.Profile{
 		"vite-bun": {Runner: "vite-bun", Tool: "bun", Install: []string{"bun", "install", "--ignore-scripts"}, Dev: viteDev, DevEnv: viteEnv, Build: []string{"bun", "run", "build"}},
 		// go-templ (ADR 0005): the modules come from the Go proxy into the shared cache; the dev loop is the server's
 		// own `go-dev` (templ generate + go build, one build at a time, then the site on {port}; rebuilt on change).
 		"go-templ": {
-			Runner: "go-templ", Tool: "go", Env: goEnv, Writable: goWritable,
+			Runner: "go-templ", Tool: "go", Env: goEnv, Writable: goWritable, ReadOnly: toolsRO,
 			Install: []string{"go", "mod", "download"},
 			Dev:     []string{"{self}", "go-dev", "--port", "{port}"},
 			Build:   []string{"go", "build", "-o", ".vibechat/bin/site", "./cmd/site"},
@@ -90,7 +94,18 @@ func cargoRunner() templates.Profile {
 		}
 	}
 	p.Env, p.Writable, p.ReadOnly = isolate.RustEnv(cache, bins), []string{isolate.CargoHome(cache)}, roots
+	toolsEnv, toolsRO := cssTools()
+	p.Env, p.ReadOnly = append(p.Env, toolsEnv...), append(p.ReadOnly, toolsRO...)
 	return p
+}
+
+// cssTools is what a dev loop's CSS step needs from the host: TAILWIND / TAILWIND_VERSION and the tools cache read-only.
+func cssTools() (env, ro []string) {
+	cache := agenttools.Cache()
+	if cache == "" {
+		return nil, nil
+	}
+	return agenttools.TailwindEnv(cache), []string{cache}
 }
 
 // rustProfile is the host's own Rust profile (not in the templates catalog): the template of Cargo projects imported

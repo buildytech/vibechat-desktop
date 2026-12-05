@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
+	"github.com/buildytech/vibechat-desktop/server/internal/cssstep"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
@@ -56,11 +57,14 @@ func Run(ctx context.Context, o Options) error {
 	l := &loop{o: o, rec: buildstate.New(o.Dir, "go-dev", func() string { return Fingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10}}
 	defer l.stop()
 	print := func(format string, a ...any) { fmt.Fprintf(o.Out, "go-dev: "+format+"\n", a...) }
-	last := Fingerprint(o.Dir)
 	// The first build of a project can take minutes on a small server: the preview answers at once with a page
 	// that reloads itself until the site is up.
 	l.serveBuilding()
-	if log, err := l.build(ctx); err != nil {
+	log, err := l.build(ctx)
+	l.built = true
+	// The baseline is taken after the build: what the build wrote itself (the CSS step's output) is not a change.
+	last := Fingerprint(o.Dir)
+	if err != nil {
 		print("build failed (serving the log until a build succeeds)")
 		l.serveError(log)
 		l.rec.Fail(log)
@@ -84,9 +88,9 @@ func Run(ctx context.Context, o Options) error {
 		}
 		// Wait for the writes to settle (an agent edit is several files).
 		time.Sleep(300 * time.Millisecond)
-		last = Fingerprint(o.Dir)
 		print("change: rebuilding")
 		log, err := l.build(ctx)
+		last = Fingerprint(o.Dir)
 		if err != nil {
 			print("rebuild failed; the previous build keeps running\n%s", log)
 			if l.cmd == nil {
@@ -156,6 +160,7 @@ type loop struct {
 	// rec is the build state and build.log (package buildstate); siteOut is the first output of the site after a start.
 	rec     *buildstate.Recorder
 	siteOut *buildstate.Tail
+	built   bool // the first build is done (a CSS step failure fails later builds only)
 }
 
 // build runs the generators and go build under the server's build lock; it returns the combined output.
@@ -184,6 +189,18 @@ func (l *loop) build(ctx context.Context) (string, error) {
 	if templStale(l.o.Dir) {
 		if err := run("go", "tool", "templ", "generate"); err != nil {
 			return out.String(), err
+		}
+	}
+	if cssstep.Has(l.o.Dir) {
+		// The project builds its CSS itself (ADR 0011): before go build, so an embedded stylesheet is current. A failure
+		// on the first build is logged and the build goes on with the CSS in the project as it is.
+		l.rec.Step(cssstep.Step, 0)
+		if err := cssstep.Run(ctx, l.o.Dir, w); err != nil {
+			l.rec.Line(err.Error())
+			if l.built {
+				return out.String() + err.Error() + "\n", err
+			}
+			l.rec.Line("warning: the first build goes on with the CSS in the project as it is")
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(l.o.Dir, binDir), 0o755); err != nil {

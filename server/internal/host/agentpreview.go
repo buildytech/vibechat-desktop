@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 )
@@ -63,7 +64,7 @@ func (h *Host) hasDevPreview(p store.Project) bool {
 
 // promptFor is the text the agent gets: the user's message, with a note in front for a project that has a preview.
 func (h *Host) promptFor(p store.Project, text string) string {
-	text = h.dataNoteFor(p) + text // a project with a preview database: where its seed data lives (previewdata.go)
+	text = h.toolchainNote(p) + h.dataNoteFor(p) + text // the offline toolchain (agenttools); where the seed data lives (previewdata.go)
 	switch {
 	case h.publicOrigin(p):
 		return previewAgentNote + text
@@ -71,6 +72,17 @@ func (h *Host) promptFor(p store.Project, text string) string {
 		return previewAgentNoteDev + text
 	}
 	return text
+}
+
+// toolchainNote is the agent's offline toolchain of a native project (Cargo, Go, or one with its own CSS step), so it
+// runs the checks itself instead of searching the disk or asking for network (ADR 0011). "" for other projects.
+func (h *Host) toolchainNote(p store.Project) string {
+	t, _ := h.template(p.TemplateID)
+	cargo, goProj, css := t.Tool == "cargo", t.Tool == "go", agenttools.HasCSSStep(p.Path)
+	if !cargo && !goProj && !css {
+		return ""
+	}
+	return agenttools.Current().Note(cargo, goProj, css, agenttools.HasTool("make"), agenttools.HasTool("rg"))
 }
 
 // previewReport renders the files from the preview's current state: the status JSON, the build log and, for a

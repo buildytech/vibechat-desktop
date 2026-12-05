@@ -387,6 +387,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0007](docs/adr/0007-on-demand-update.md): Update now in Settings → Server: the official updater on demand, without giving the service user root.
 - [ADR 0008](docs/adr/0008-editor-file-operations.md): the Studio editor's file operations (create, rename or move, copy, delete): confinement, the agent-run guard, "Studio edits" commits.
 - [ADR 0010](docs/adr/0010-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
+- [ADR 0011](docs/adr/0011-agent-toolchain.md): the agent's offline toolchain (cargo, go, make, rg, Tailwind) in its sandbox, and the CSS step before the preview build.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License

@@ -344,7 +344,7 @@ curl -fsSL --retry 3 -o "$work/go.tgz" "$GO_URL"
 echo "$GO_SHA  $work/go.tgz" | sha256sum -c --strict --quiet - || { echo "Go does not match its pinned SHA-256" >&2; exit 1; }
 ct() { incus exec "$C" -- "$@" </dev/null; }
 ct apt-get update -qq
-ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates unzip bubblewrap gcc libc6-dev >/dev/null
+ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates unzip bubblewrap gcc libc6-dev make ripgrep >/dev/null
 # Debian over HTTPS (the egress allowlist is TCP 443 only), then security updates by themselves.
 ct sh -c 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i "s#http://deb.debian.org#https://deb.debian.org#g" "$f"; done; true'
 ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades >/dev/null

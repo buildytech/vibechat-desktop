@@ -252,3 +252,106 @@ func TestSiteEnvIsTheDebugPreview(t *testing.T) {
 		}
 	}
 }
+
+// The CSS step (ADR 0011): scripts/css.sh runs before the first cargo build; a style change reruns it without a cargo
+// build and the site serves the new CSS; a failing step fails the build and the site keeps running. Neither the
+// Cargo.lock the first build writes nor the CSS the step writes counts as a change.
+func TestCSSStepBeforeBuildAndOnStyleChange(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("needs python3 for the fake site")
+	}
+	dir := t.TempDir()
+	cargo := filepath.Join(t.TempDir(), "cargo")
+	write(t, cargo, `#!/bin/sh
+case "$1" in
+build) [ -f Cargo.lock ] || echo "# lock" > Cargo.lock; echo b >> builds.txt; echo "    Finished dev" ;;
+run) exec python3 -m http.server "$PORT" --bind 127.0.0.1 --directory site ;;
+esac
+`)
+	_ = os.Chmod(cargo, 0o755)
+	write(t, filepath.Join(dir, "Cargo.toml"), "[package]\n")
+	write(t, filepath.Join(dir, "src/main.rs"), "fn main() {}\n")
+	write(t, filepath.Join(dir, "site/index.html"), "<p class=\"brand\">hi</p>")
+	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:red}")
+	write(t, filepath.Join(dir, "storage/app.sqlite"), "data")
+	write(t, filepath.Join(dir, "scripts/css.sh"), `set -eu
+echo "tailwind=${TAILWIND:-none}"
+echo run >> css-runs.txt
+grep -q BROKEN styles/brand.css && { echo "CssSyntaxError: Unexpected } in brand.css" >&2; exit 1; }
+cat styles/*.css > site/ui.css
+`)
+	port := freePort(t)
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{Dir: dir, Port: port, Lock: filepath.Join(t.TempDir(), "lock"), Poll: 100 * time.Millisecond, Out: io.Discard, Cargo: cargo})
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitFor(t, "the site with the built CSS", func() bool {
+		code, body := get(t, base+"/ui.css")
+		return code == 200 && strings.Contains(body, "color:red")
+	})
+	waitPhase(t, dir, buildstate.Ready)
+	count := func(f string) int {
+		b, _ := os.ReadFile(filepath.Join(dir, f))
+		return strings.Count(string(b), "\n")
+	}
+	// Several polls later: still one build and one CSS run (the lock file and the CSS output are not changes), and the
+	// site's data folder does not count either.
+	write(t, filepath.Join(dir, "storage/app.sqlite"), "more data")
+	time.Sleep(800 * time.Millisecond)
+	if b, c := count("builds.txt"), count("css-runs.txt"); b != 1 || c != 1 {
+		t.Fatalf("after the first start: %d builds, %d CSS runs; want 1 and 1", b, c)
+	}
+	if log := buildstate.ReadLog(dir, 1<<20); !strings.Contains(log, "$ bash scripts/css.sh") || strings.Index(log, "$ bash scripts/css.sh") > strings.Index(log, "cargo build") {
+		t.Fatalf("build.log (the CSS step comes before cargo build):\n%s", log)
+	}
+
+	// A style edit: the CSS step only, no cargo build, the new CSS is served, the build is ready again.
+	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:blue}")
+	waitFor(t, "the rebuilt CSS", func() bool {
+		_, body := get(t, base+"/ui.css")
+		return strings.Contains(body, "color:blue")
+	})
+	st := waitPhase(t, dir, buildstate.Ready)
+	if st.BuildID != 2 || count("builds.txt") != 1 || count("css-runs.txt") != 2 {
+		t.Fatalf("after a style edit: build %d, %d cargo builds, %d CSS runs", st.BuildID, count("builds.txt"), count("css-runs.txt"))
+	}
+	// A broken stylesheet: the build fails with the step's error, the site keeps the last CSS.
+	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:green}} BROKEN")
+	failed := waitPhase(t, dir, buildstate.Failed)
+	if !strings.Contains(failed.Error, "CssSyntaxError") || failed.LastGood == nil || failed.LastGood.BuildID != 2 {
+		t.Fatalf("failed CSS step: %+v", failed)
+	}
+	if _, body := get(t, base+"/ui.css"); !strings.Contains(body, "color:blue") {
+		t.Fatalf("the site lost its CSS: %s", body)
+	}
+	// A Rust edit runs the CSS step and then cargo build (classes can live in code).
+	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:black}")
+	write(t, filepath.Join(dir, "src/main.rs"), "fn main() { /* edit */ }\n")
+	waitFor(t, "a rebuild with the CSS step", func() bool {
+		_, body := get(t, base+"/ui.css")
+		return strings.Contains(body, "color:black") && count("builds.txt") == 2
+	})
+	waitPhase(t, dir, buildstate.Ready)
+}
+
+func TestStyleFingerprintSkipsDataAndBuildOutput(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "crates/ui/styles/brand.css"), "a")
+	write(t, filepath.Join(dir, "resources/views/home.html"), "a")
+	base := StyleFingerprint(dir)
+	if !strings.Contains(base, "brand.css") || !strings.Contains(base, "home.html") {
+		t.Fatalf("style fingerprint:\n%s", base)
+	}
+	for _, f := range []string{"storage/x.json", "target/tools/a.css", ".vibechat/build.log", "node_modules/a/b.css", "README.txt"} {
+		write(t, filepath.Join(dir, f), "x")
+	}
+	if StyleFingerprint(dir) != base {
+		t.Fatalf("data, build output or other files changed the style fingerprint:\n%s", StyleFingerprint(dir))
+	}
+}

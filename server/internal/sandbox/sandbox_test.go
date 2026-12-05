@@ -143,3 +143,69 @@ func TestEnsureNodeLinksBun(t *testing.T) {
 		t.Fatalf("second EnsureNode = %q, %v", again, err)
 	}
 }
+
+func TestSandboxJSONWithWritePaths(t *testing.T) {
+	var v map[string]any
+	if err := json.Unmarshal(SandboxJSONWith([]string{"/usr/include"}, []string{"/cache/agent-target"}), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v["networkAccess"] != false || v["readBoundary"] != "workspace" {
+		t.Fatalf("network or read boundary loosened: %v", v)
+	}
+	if rw, _ := v["additionalReadwritePaths"].([]any); len(rw) != 1 || rw[0] != "/cache/agent-target" {
+		t.Fatalf("write paths: %v", v)
+	}
+	var plain map[string]any
+	if err := json.Unmarshal(SandboxJSON(nil), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := plain["additionalReadwritePaths"]; ok {
+		t.Fatal("write paths without any")
+	}
+	home := t.TempDir()
+	if err := WriteSandbox(home, []string{"/a"}, []string{"/b"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(home, ".cursor", "sandbox.json"))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("sandbox.json: %v %v", st, err)
+	}
+}
+
+func TestShellPolicyIsTheSDKs(t *testing.T) {
+	home, cwd, scratch := t.TempDir(), t.TempDir(), t.TempDir()
+	rg := filepath.Join(t.TempDir(), "rg")
+	_ = os.WriteFile(rg, []byte("x"), 0o755)
+	_ = os.MkdirAll(filepath.Join(home, ".cargo", "bin"), 0o755)
+	raw, err := ShellPolicy(home, cwd, SandboxJSONWith([]string{"/usr/include", "/opt/tools/**"}, []string{"/cache/agent-target"}), rg, scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pol struct {
+		Sandbox struct {
+			Type, Cwd, ReadBoundary  string
+			HardcodedReadPaths       []string
+			NetworkAccess            bool
+			AdditionalReadwritePaths []string
+		} `json:"sandbox"`
+	}
+	if err := json.Unmarshal(raw, &pol); err != nil {
+		t.Fatal(err)
+	}
+	s := pol.Sandbox
+	read := strings.Join(s.HardcodedReadPaths, "\n")
+	if s.Type != "workspace_readwrite" || s.Cwd != cwd || s.ReadBoundary != "workspace" || s.NetworkAccess {
+		t.Fatalf("policy: %s", raw)
+	}
+	for _, want := range []string{"/usr/bin", "/usr/local/bin", "/usr/include", "/opt/tools", rg, filepath.Join(home, ".cargo", "bin")} {
+		if !strings.Contains(read, want) {
+			t.Errorf("read paths lack %s", want)
+		}
+	}
+	if strings.Contains(read, filepath.Join(home, ".rustup")) || strings.Contains(read, "/opt/tools/**") {
+		t.Errorf("read paths: a missing home folder or an unnormalized glob:\n%s", read)
+	}
+	if strings.Join(s.AdditionalReadwritePaths, " ") != "/cache/agent-target "+scratch {
+		t.Errorf("write paths: %v", s.AdditionalReadwritePaths)
+	}
+}

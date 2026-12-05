@@ -44,6 +44,9 @@ recommends:
   # these in: `sudo vibechat-server ensure-rust` does.
   - gcc
   - libc6-dev
+  # The agent's offline shell (ADR 0011): `make check` / `make verify` of the starters, and rg.
+  - make
+  - ripgrep
 
 scripts:
   postinstall: "./build/linux/server/postinstall.sh"

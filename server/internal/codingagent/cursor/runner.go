@@ -15,11 +15,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/bridge"
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
-	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
-	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 )
 
@@ -94,7 +93,25 @@ func (r *Runner) checkSandbox() error {
 	if err := sandbox.WriteHome(r.home(), r.o.HookExe, RuntimeReadPaths(exec.LookPath)); err != nil {
 		return fmt.Errorf("agent home: %v", err)
 	}
-	return nil
+	return r.refreshSandbox()
+}
+
+// refreshSandbox rewrites the private home's sandbox.json with the toolchain paths as they are now (ADR 0011): Rust
+// installed on a project's first use or the Tailwind CLI downloaded after the server started become readable for the
+// next run without a restart. The SDK reads the file whenever it builds a shell's policy.
+func (r *Runner) refreshSandbox() error {
+	tc := agenttools.Current()
+	return sandbox.WriteSandbox(r.home(), RuntimeReadPaths(exec.LookPath), tc.Write)
+}
+
+// toolEnv is what the bridge (and so every agent shell) gets on top of the server's environment: the offline toolchain
+// (ADR 0011) and the helper's rg.
+func (r *Runner) toolEnv() []string {
+	env := agenttools.Current().Env
+	if rg := r.o.Install.Ripgrep(); rg != "" {
+		env = append(env, "CURSOR_RIPGREP_PATH="+rg)
+	}
+	return env
 }
 
 // preflight runs the helper the way the SDK does (sandbox support check): a workspace_readwrite policy with the
@@ -184,7 +201,7 @@ func (r *Runner) clientFor(ctx context.Context, key string) (*bridge.Process, er
 		r.proc = nil
 	}
 	bridge.CleanStale(os.TempDir(), time.Hour)
-	p, err := bridge.Start(ctx, bridge.StartOptions{Install: r.o.Install, Key: key, Home: r.home(), StateRoot: r.stateRoot(), Log: r.o.Log})
+	p, err := bridge.Start(ctx, bridge.StartOptions{Install: r.o.Install, Key: key, Home: r.home(), StateRoot: r.stateRoot(), Log: r.o.Log, Extra: r.toolEnv()})
 	if err != nil {
 		return nil, err
 	}
@@ -424,6 +441,9 @@ func (r *Runner) Send(ctx context.Context, agentID, text string, images []Image,
 	if err != nil {
 		return err
 	}
+	if err := r.refreshSandbox(); err != nil && r.o.Log != nil {
+		r.o.Log("agent: sandbox.json toolchain paths: " + err.Error())
+	}
 	msg := map[string]any{"text": text}
 	if len(images) > 0 {
 		var imgs []map[string]any
@@ -476,9 +496,10 @@ func RuntimeReadPaths(lookPath func(string) (string, error)) []string {
 			out = append(out, dir)
 		}
 	}
-	// Rust projects (ADR 0005): the toolchain and the shared CARGO_HOME, read-only, once they exist.
-	if cache := isolate.RustCache(); cache != "" && runtime.GOOS == "linux" {
-		out = append(out, rustinstall.AgentReadPaths(cache)...)
+	// The offline toolchain (ADR 0005, ADR 0011): the Rust toolchain and the shared CARGO_HOME, the C headers, the Go
+	// toolchain and module cache, the Tailwind CLI; read-only, the ones that exist now.
+	if runtime.GOOS == "linux" {
+		out = append(out, agenttools.Current().Read...)
 	}
 	return out
 }

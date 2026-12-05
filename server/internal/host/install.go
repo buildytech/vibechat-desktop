@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/buildytech/vibechat-desktop/internal/rustpin"
+	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
@@ -63,6 +64,13 @@ func InstallDeps(ctx context.Context, dir string, tpl templates.Profile, log fun
 		}
 		defer release()
 	}
+	if (tpl.Tool == "cargo" || tpl.Tool == "go") && agenttools.HasCSSStep(dir) {
+		// The project builds its CSS itself (scripts/css.sh): the pinned Tailwind CLI for the dev loop's CSS step and
+		// the agent's offline shell (ADR 0011). Not fatal: without it the step downloads its own in the tools jail.
+		if err := EnsureTailwind(ctx, log); err != nil && log != nil {
+			log("tools: " + err.Error())
+		}
+	}
 	spec := toolSpec(tpl)
 	err := runProjectTool(ctx, dir, tpl.Install, spec, log, nil)
 	if err != nil && strings.Contains(err.Error(), "Fail extracting tarball") && ctx.Err() == nil {
@@ -97,6 +105,12 @@ var EnsureRust = func(ctx context.Context, log func(string)) error {
 		}
 	}
 	_, err := rustinstall.CC(nil)
+	return err
+}
+
+// EnsureTailwind puts the pinned Tailwind CLI into the tools cache (ADR 0011). A variable for tests.
+var EnsureTailwind = func(ctx context.Context, log func(string)) error {
+	_, err := agenttools.EnsureTailwind(ctx, agenttools.Cache(), nil, log)
 	return err
 }
 

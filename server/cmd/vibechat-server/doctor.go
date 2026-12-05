@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/buildytech/vibechat-desktop/internal/appid"
 	"github.com/buildytech/vibechat-desktop/internal/gopin"
@@ -74,6 +76,7 @@ func doctor(p paths, listen string, out io.Writer) int {
 	cs = append(cs, contourChecks(p)...)
 	cs = append(cs, kernelChecks()...)
 	cs = append(cs, sandboxCheck(p))
+	cs = append(cs, agentShellCheck(p))
 	cs = append(cs, isolationCheck(p))
 	for _, tool := range []string{"bun", "git"} {
 		if path, err := lookTool(p, tool); err != nil {
@@ -163,6 +166,78 @@ func sandboxCheck(p paths) check {
 		return bad("sandbox", "the agent would run without the SDK sandbox")
 	}
 	return ok("sandbox", "cursorsandbox --preflight-only passed (bridge "+install.Manifest.Describe()+")")
+}
+
+// agentShellProbe lists what the agent's shell has (ADR 0011); one "key value" line each.
+const agentShellProbe = `for t in make rg; do if command -v "$t" >/dev/null; then echo "have $t"; else echo "miss $t"; fi; done
+if command -v cargo >/dev/null && v="$(cargo --version 2>/dev/null)"; then echo "have cargo ${v#cargo }"; else echo "none cargo"; fi
+if [ -n "${CARGO_HOME:-}" ] && [ -r "$CARGO_HOME" ]; then echo "have cargo-home"; fi
+if [ -n "${TAILWIND:-}" ] && [ -x "$TAILWIND" ]; then echo "have tailwind"; else echo "none tailwind"; fi
+if command -v go >/dev/null && v="$(go env GOVERSION 2>/dev/null)"; then echo "have go $v"; fi
+if [ -r /usr/include/stdio.h ]; then echo "have headers"; else echo "miss headers"; fi
+if (exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null; then echo "net open"; else echo "net closed"; fi`
+
+// agentShellCheck runs agentShellProbe in the agent's shell sandbox as a Cursor agent's shell runs (no key needed):
+// make, rg and the C headers must be there and the network closed; cargo, the Tailwind CLI and go are reported (they
+// arrive with the first project that needs them).
+func agentShellCheck(p paths) check {
+	if runtime.GOOS != "linux" {
+		return warn("agent shell", "checked on Linux only")
+	}
+	install, err := bridge.Locate(hostwire.Exe(), os.Getenv)
+	if err != nil || !install.HasSandboxHelper() {
+		return warn("agent shell", "no agent runtime (cursor-sdk-bridge and its sandbox helper) to probe")
+	}
+	tmp, err := os.MkdirTemp("", "vibechat-doctor-shell-")
+	if err != nil {
+		return bad("agent shell", err.Error())
+	}
+	defer os.RemoveAll(tmp)
+	ws := filepath.Join(tmp, "ws")
+	if err := os.MkdirAll(ws, 0o700); err != nil {
+		return bad("agent shell", err.Error())
+	}
+	// The service's PATH (Bun in the data folder, the pinned Go) and the Rust bins serve.go puts in front.
+	path := strings.Join([]string{os.Getenv("PATH"), filepath.Join(p.data, ".bun", "bin"), gopin.Bin}, string(os.PathListSeparator))
+	if cache := isolate.RustCache(); cache != "" {
+		path = rustinstall.ServerPath(cache, path)
+	}
+	_ = os.Setenv("PATH", path)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := cursor.ProbeShell(ctx, install, filepath.Join(tmp, "probe"), ws, agentShellProbe)
+	if err != nil {
+		return warn("agent shell", fmt.Sprintf("the probe did not run in the sandbox: %v %s", err, strings.TrimSpace(string(out))))
+	}
+	return agentShellResult(string(out))
+}
+
+// agentShellResult reads agentShellProbe's lines.
+func agentShellResult(out string) check {
+	var have, miss []string
+	netOpen := false
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		switch f[0] {
+		case "have":
+			have = append(have, strings.Join(f[1:], " "))
+		case "miss":
+			miss = append(miss, f[1])
+		case "net":
+			netOpen = f[1] == "open"
+		}
+	}
+	detail := "no network; " + strings.Join(have, ", ")
+	switch {
+	case netOpen:
+		return bad("agent shell", "the agent's shell reaches the network")
+	case len(miss) > 0:
+		return warn("agent shell", detail+"; missing "+strings.Join(miss, ", ")+" (`sudo vibechat-server ensure-rust` installs make and ripgrep)")
+	}
+	return ok("agent shell", detail)
 }
 
 // isolationCheck runs a probe the way the server runs bun install and the dev server (package isolate): it must

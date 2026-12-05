@@ -121,10 +121,12 @@ func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p coding
 	s.f.mu.Lock()
 	s.f.prompts = append(s.f.prompts, p.Text)
 	s.f.mu.Unlock()
-	if strings.HasPrefix(text, "[VibeChat host note]") { // the note goes in front, the user's words follow
-		if _, rest, ok := strings.Cut(text, "\n\n"); ok {
-			text = rest
+	for strings.HasPrefix(text, "[VibeChat host note]") { // the notes go in front, the user's words follow
+		_, rest, ok := strings.Cut(text, "\n\n")
+		if !ok {
+			break
 		}
+		text = rest
 	}
 	switch {
 	case strings.HasPrefix(text, "hold-"):

@@ -71,6 +71,21 @@ func (i Install) SandboxHelper() string {
 	return filepath.Join(i.HelperDir(), "bin", name)
 }
 
+// Ripgrep is the rg the helper package ships ("" when it is not there). The bridge points the agent's shell at it
+// (CURSOR_RIPGREP_PATH: the SDK puts its folder first on the shell's PATH and opens the file read-only), so the agent
+// has rg even on a server without the ripgrep package.
+func (i Install) Ripgrep() string {
+	name := "rg"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(i.HelperDir(), "bin", name)
+	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return p
+}
+
 // HasSandboxHelper reports whether the helper is in place.
 func (i Install) HasSandboxHelper() bool {
 	st, err := os.Stat(i.SandboxHelper())

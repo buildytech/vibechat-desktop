@@ -29,6 +29,9 @@ type StartOptions struct {
 	StateRoot string
 	// Env is the base environment (os.Environ() unless a test sets it). CURSOR_API_KEY in it is dropped.
 	Env []string
+	// Extra is set on top of the filtered base (KEY=VALUE, later wins): the agent's offline toolchain (ADR 0011) and
+	// CURSOR_RIPGREP_PATH, the one CURSOR_* name the host itself passes. Never a key or token.
+	Extra []string
 	// Log receives the bridge's stderr lines (already redacted of the key).
 	Log func(string)
 	// ReadyTimeout bounds the handshake (default 30 s).
@@ -67,7 +70,7 @@ func Start(ctx context.Context, o StartOptions) (*Process, error) {
 	}
 	cmd := procgroup.Command(o.Install.Executable(), "--host", "127.0.0.1", "--port", "0", "--state-root", o.StateRoot)
 	cmd.Dir = o.Home
-	cmd.Env = childEnv(o.Env, o.Key, o.Home)
+	cmd.Env = withExtra(childEnv(o.Env, o.Key, o.Home), o.Extra)
 	if dropped := droppedCursorVars(o.Env); len(dropped) > 0 && o.Log != nil {
 		o.Log("bridge: not passing inherited " + strings.Join(dropped, ", ") + " (the app uses the default Cursor backend and its own key)")
 	}
@@ -269,6 +272,32 @@ func childEnv(base []string, key, home string) []string {
 		out = append(out, kv)
 	}
 	return append(out, "CURSOR_API_KEY="+key, "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+}
+
+// withExtra sets each KEY=VALUE of extra on env (replacing an earlier value of the name); the key, HOME and the
+// backend stay the host's own: CURSOR_API_KEY, HOME, USERPROFILE, XDG_CONFIG_HOME and CURSOR_* other than
+// CURSOR_RIPGREP_PATH are ignored in extra.
+func withExtra(env, extra []string) []string {
+	for _, kv := range extra {
+		name, _, ok := strings.Cut(kv, "=")
+		up := strings.ToUpper(name)
+		if !ok || name == "" {
+			continue
+		}
+		switch {
+		case up == "CURSOR_RIPGREP_PATH":
+		case up == "HOME", up == "USERPROFILE", up == "XDG_CONFIG_HOME", strings.HasPrefix(up, "CURSOR_"):
+			continue
+		}
+		kept := env[:0:0]
+		for _, e := range env {
+			if n, _, _ := strings.Cut(e, "="); n != name {
+				kept = append(kept, e)
+			}
+		}
+		env = append(kept, kv)
+	}
+	return env
 }
 
 // droppedCursorVars names the inherited CURSOR_* variables childEnv leaves out (names only, never values).
