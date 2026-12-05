@@ -39,8 +39,13 @@ that way.
 
 ### 3. Export only after a native confirmation
 
-- Settings → Server → Admin key → Export: a native OS dialog (Wails Warning dialog, Cancel is the default, 5 minutes)
-  that the webview cannot click for the owner, then the native Save As dialog (`vibechat-admin-<server>`), then the
+- Settings → Server → Admin key → Export: a native OS dialog (Wails Question dialog, custom Export / Cancel buttons,
+  Cancel is the default) that the webview cannot click for the owner. A Warning dialog cannot be used: Wails v3.1.0 on
+  Windows shows Warning, Info and Error as a MessageBox with only OK and never runs the custom-button callbacks, so
+  Export never reached the Save dialog. Question uses TaskDialogIndirect for those captions (comctl32 v6; the app
+  manifest enables it) and falls back to Yes/No, mapping Yes to Export and No or the close box to Cancel. On Windows
+  the dialog is synchronous, so a close with no mapped button returns at once; on macOS and Linux it is asynchronous
+  and a missing answer after 5 minutes counts as Cancel. Then the native Save As dialog (`vibechat-admin-<server>`), then the
   file is written 0600 (`internal/privfile`), and Settings shows `ssh -i <file> root@<address>`.
 - Not done: Windows Hello / macOS LocalAuthentication / polkit before the export. The confirmation is the same native
   dialog on all three systems; a system authentication prompt is future work.

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -120,14 +121,20 @@ func saveAs(app *application.App, w *application.WebviewWindow, name string) (st
 	return d.PromptForSingleSelection()
 }
 
-// confirm asks in a native warning dialog over the main window (the webview cannot click it): true for the OK button,
-// false for Cancel or a dialog closed some other way (no answer within five minutes counts as Cancel).
+// confirm asks in a native question dialog over the main window (the webview cannot click it): true for the OK
+// button (the label is the ok argument, e.g. "Export"), false for Cancel or a dialog closed some other way.
+//
+// This must be a Question dialog, not Warning or Info. In Wails v3.1.0 on Windows, Warning, Info and Error are a
+// MessageBox with only OK (MB_OK); custom AddButton labels are ignored, and an OK click is not mapped to those
+// buttons, so the callback never runs. Question with custom buttons uses TaskDialogIndirect (custom captions;
+// comctl32 v6, which the app manifest enables) and falls back to a Yes/No MessageBox, mapping Yes to the first
+// non-cancel button and No or the close box to Cancel. macOS and Linux already honour custom buttons on any type.
 func confirm(app *application.App, w *application.WebviewWindow, title, message, ok string) (bool, error) {
 	if app == nil {
 		return false, errors.New("the app is not running yet")
 	}
 	answer := make(chan bool, 2)
-	d := app.Dialog.Warning().SetTitle(title).SetMessage(message)
+	d := app.Dialog.Question().SetTitle(title).SetMessage(message)
 	d.AddButton(ok).OnClick(func() { answer <- true })
 	no := d.AddButton("Cancel").OnClick(func() { answer <- false })
 	d.SetDefaultButton(no).SetCancelButton(no)
@@ -135,11 +142,28 @@ func confirm(app *application.App, w *application.WebviewWindow, title, message,
 		d.AttachToWindow(w)
 	}
 	d.Show()
+	// Windows: MessageBox / TaskDialog is synchronous (Show uses InvokeSync). A missing answer after Show means
+	// the dialog was dismissed without a mapped button: return false at once, do not wait five minutes.
+	// macOS and Linux run the dialog asynchronously, so a missing answer is waited for until the timeout (Cancel).
+	return confirmWait(answer, runtime.GOOS == "windows", 5*time.Minute), nil
+}
+
+// confirmWait returns the dialog answer, or false when the user cancelled, the dialog closed without a mapped
+// button, or (asynchronous only) the timeout elapsed with no click.
+func confirmWait(answer <-chan bool, synchronous bool, timeout time.Duration) bool {
+	if synchronous {
+		select {
+		case v := <-answer:
+			return v
+		default:
+			return false
+		}
+	}
 	select {
 	case v := <-answer:
-		return v, nil
-	case <-time.After(5 * time.Minute):
-		return false, nil
+		return v
+	case <-time.After(timeout):
+		return false
 	}
 }
 
