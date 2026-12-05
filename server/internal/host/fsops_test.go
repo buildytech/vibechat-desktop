@@ -493,3 +493,39 @@ func TestFsOpsMergeWithAgentWork(t *testing.T) {
 		t.Fatalf("dirty: %s", st)
 	}
 }
+
+// .cursor/ is the owner's content (the agent's sandbox mounts it read-only, so only the Studio can change it): every
+// operation works there, unlike .git and .vibechat.
+func TestFsOpsWorkInsideCursorFolder(t *testing.T) {
+	f := newFsEnv(t)
+	f.write(t, ".cursor/foo.json", `{"a":1}`)
+	f.write(t, ".cursor/rules/r.mdc", "rule")
+	// The agent's sandbox keeps the folder read-only; the host (the Studio's request) is not bound by that.
+	if err := os.Chmod(filepath.Join(f.root, ".cursor", "foo.json"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	code, out := f.op(t, "create", map[string]any{"path": ".cursor/new.json", "type": "file", "content": "{}"})
+	wantStatus(t, "create in .cursor", code, 200, out)
+	if code, out = call(t, f.e.host, "PUT", "/projects/"+f.id+"/file", map[string]any{"path": ".cursor/new.json", "content": `{"b":2}`}); code != 200 {
+		t.Fatalf("edit in .cursor: %d %v", code, out)
+	}
+	code, out = f.op(t, "copy", map[string]any{"from": ".cursor/new.json", "to": ".cursor/copy.json"})
+	wantStatus(t, "copy in .cursor", code, 200, out)
+	code, out = f.op(t, "rename", map[string]any{"from": ".cursor/copy.json", "to": ".cursor/moved/copy.json"})
+	wantStatus(t, "rename in .cursor", code, 200, out)
+	code, out = f.op(t, "delete", map[string]any{"path": ".cursor/foo.json"})
+	wantStatus(t, "delete .cursor/foo.json", code, 200, out)
+	if f.exists(".cursor/foo.json") {
+		t.Fatal(".cursor/foo.json is still there")
+	}
+	code, out = f.op(t, "delete", map[string]any{"path": ".cursor/rules", "recursive": true})
+	wantStatus(t, "delete a folder in .cursor", code, 200, out)
+	if f.exists(".cursor/rules") || !f.exists(".cursor/moved/copy.json") {
+		t.Fatal("wrong files removed")
+	}
+	// Still refused next to it.
+	code, out = f.op(t, "delete", map[string]any{"path": ".vibechat/preview.log"})
+	wantStatus(t, "delete .vibechat", code, 400, out)
+	code, out = f.op(t, "create", map[string]any{"path": ".git/x", "type": "file"})
+	wantStatus(t, "create in .git", code, 400, out)
+}
