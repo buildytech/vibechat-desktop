@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -187,13 +188,14 @@ func (h *Host) capabilities(w http.ResponseWriter, _ *http.Request, _ Params) {
 // Close stops running agents and previews.
 func (h *Host) Close() {
 	h.mu.Lock()
-	runs := make([]*activeRun, 0, len(h.runs))
+	cancels := make([]context.CancelFunc, 0, len(h.runs))
 	for _, r := range h.runs {
-		runs = append(runs, r)
+		r.stopped = true // the queued follow-ups must not start new runs
+		cancels = append(cancels, r.cancel)
 	}
 	h.mu.Unlock()
-	for _, r := range runs {
-		r.cancel()
+	for _, cancel := range cancels {
+		cancel()
 	}
 	if h.opts.Preview != nil {
 		h.opts.Preview.StopAll()

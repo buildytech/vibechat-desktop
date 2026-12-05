@@ -35,3 +35,68 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal("delete")
 	}
 }
+
+func TestFollowUpQueueKeepsOrderSurvivesReopenAndDeliversOnce(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.QueueFollowUp(FollowUp{SessionID: "s1", Text: "a", ModelID: "cursor/auto", ClientID: "c1", ModelParams: []FollowUpParam{{ID: "effort", Value: "high"}}})
+	if err != nil || a.ID == "" || a.CreatedAt == "" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if again, _ := s.QueueFollowUp(FollowUp{SessionID: "s1", Text: "a2", ClientID: "c1"}); again.ID != a.ID {
+		t.Fatal("a repeated clientMsgId queued twice")
+	}
+	b, _ := s.QueueFollowUp(FollowUp{SessionID: "s1", Text: "b"})
+	other, _ := s.QueueFollowUp(FollowUp{SessionID: "s2", Text: "other chat"})
+	if _, err := s.EditFollowUp("s1", b.ID, "b edited"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EditFollowUp("s2", b.ID, "wrong chat"); err != ErrNotFound {
+		t.Fatalf("edit across chats: %v", err)
+	}
+
+	s2, err := Open(dir) // a restart keeps the queue
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := s2.FollowUps("s1")
+	if len(list) != 2 || list[0].Text != "a" || list[1].Text != "b edited" || list[0].ModelParams[0].Value != "high" {
+		t.Fatalf("%+v", list)
+	}
+	head, err := s2.TakeFollowUp("s1", "")
+	if err != nil || head.ID != a.ID {
+		t.Fatalf("%+v %v", head, err)
+	}
+	if _, err := s2.TakeFollowUp("s1", a.ID); err != ErrNotFound {
+		t.Fatal("a message was taken twice")
+	}
+	if err := s2.RemoveFollowUp("s1", b.ID); err != nil || s2.HasFollowUps("s1") {
+		t.Fatalf("remove: %v", err)
+	}
+	if !s2.HasFollowUps("s2") || s2.FollowUps("s2")[0].ID != other.ID {
+		t.Fatal("another chat's queue was touched")
+	}
+	s2.ClearFollowUps("s2")
+	if s2.HasFollowUps("s2") {
+		t.Fatal("clear")
+	}
+	s3, _ := Open(dir)
+	if s3.HasFollowUps("s1") || s3.HasFollowUps("s2") {
+		t.Fatal("removed messages came back after a restart")
+	}
+}
+
+func TestFollowUpQueueHasALimit(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	for i := 0; i < MaxFollowUps; i++ {
+		if _, err := s.QueueFollowUp(FollowUp{SessionID: "s", Text: "m"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.QueueFollowUp(FollowUp{SessionID: "s", Text: "extra"}); err != ErrQueueFull {
+		t.Fatalf("%v", err)
+	}
+}

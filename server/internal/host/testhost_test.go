@@ -33,6 +33,29 @@ type fakeAgent struct {
 	// prompts are the texts the agent got; peeked holds what a "peek" run read from the work folder.
 	prompts []string
 	peeked  map[string]string
+	// gates hold the runs of prompts that start with "hold-": the run lasts until the test closes gate(text) or the
+	// host cancels it (a "hold-fail..." run then ends with an error).
+	gates map[string]chan struct{}
+}
+
+// gate is the channel that lets the "hold-..." run of text finish (close it).
+func (f *fakeAgent) gate(text string) chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gates == nil {
+		f.gates = map[string]chan struct{}{}
+	}
+	if f.gates[text] == nil {
+		f.gates[text] = make(chan struct{})
+	}
+	return f.gates[text]
+}
+
+// promptTexts are the prompts the agent got so far, in order.
+func (f *fakeAgent) promptTexts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.prompts...)
 }
 
 var _ codingagent.Adapter = (*fakeAgent)(nil)
@@ -93,7 +116,7 @@ type fakeSession struct {
 
 func (s *fakeSession) Handle() string { return s.handle }
 func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p codingagent.Prompt, emit func(codingagent.Event)) codingagent.Run {
-	r := &fakeRun{f: s.f, runID: runID}
+	r := &fakeRun{f: s.f, runID: runID, stop: make(chan struct{})}
 	text := p.Text
 	s.f.mu.Lock()
 	s.f.prompts = append(s.f.prompts, p.Text)
@@ -104,6 +127,10 @@ func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p coding
 		}
 	}
 	switch {
+	case strings.HasPrefix(text, "hold-"):
+		r.gate = s.f.gate(text)
+		r.failAfter = strings.HasPrefix(text, "hold-fail")
+		r.res.Text = "held " + text
 	case text == "fail":
 		r.err = errors.New("boom")
 	case text == "peek":
@@ -128,17 +155,34 @@ func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p coding
 }
 
 type fakeRun struct {
-	f     *fakeAgent
-	runID string
-	res   codingagent.Result
-	err   error
+	f         *fakeAgent
+	runID     string
+	res       codingagent.Result
+	err       error
+	gate      chan struct{}
+	failAfter bool
+	stop      chan struct{}
+	stopOnce  sync.Once
 }
 
-func (r *fakeRun) Wait() (codingagent.Result, error) { return r.res, r.err }
+func (r *fakeRun) Wait() (codingagent.Result, error) {
+	if r.gate != nil {
+		select {
+		case <-r.gate:
+			if r.failAfter {
+				r.err = errors.New("boom")
+			}
+		case <-r.stop:
+			r.res.Error = "Cancelled"
+		}
+	}
+	return r.res, r.err
+}
 func (r *fakeRun) Cancel(context.Context) error {
 	r.f.mu.Lock()
 	r.f.cancelled = append(r.f.cancelled, r.runID)
 	r.f.mu.Unlock()
+	r.stopOnce.Do(func() { close(r.stop) })
 	return nil
 }
 

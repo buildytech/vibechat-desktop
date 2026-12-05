@@ -144,3 +144,25 @@ func TestStatusOfFallsBackToReadyAndCredential(t *testing.T) {
 		t.Fatal(s, d)
 	}
 }
+
+func TestQueueEventsWire(t *testing.T) {
+	q := QueueChanged{Ref: Ref{SessionID: "s1", RunID: "r2"}, Items: []QueueItem{{ID: "b", Text: "two", CreatedAt: "t"}}, Held: true,
+		Delivered: &QueueItem{ID: "a", Text: "one", CreatedAt: "t"}}
+	w := q.Wire()
+	if w["type"] != "queue.changed" || w["sessionId"] != "s1" || w["runId"] != "r2" || w["held"] != true {
+		t.Fatalf("%v", w)
+	}
+	if items := w["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != "b" {
+		t.Fatalf("%v", w["items"])
+	}
+	if d := w["delivered"].(map[string]any); d["id"] != "a" || d["text"] != "one" {
+		t.Fatalf("%v", w["delivered"])
+	}
+	if _, ok := (QueueChanged{Ref: Ref{SessionID: "s1"}}).Wire()["delivered"]; ok {
+		t.Fatal("a snapshot carries no delivered message")
+	}
+	o := RunOutcome{Ref: Ref{SessionID: "s1", RunID: "r2"}, Fields: map[string]any{"status": "idle", "text": "done", "runId": "other", "continues": true}}.Wire()
+	if o["type"] != "run.outcome" || o["status"] != "idle" || o["continues"] != true || o["runId"] != "r2" {
+		t.Fatalf("%v", o)
+	}
+}

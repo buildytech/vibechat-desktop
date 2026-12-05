@@ -51,6 +51,8 @@ type Message struct {
 	CreatedAt string `json:"createdAt"`
 	ClientID  string `json:"clientMsgId,omitempty"`
 	Feedback  string `json:"feedback,omitempty"`
+	// FollowUp marks a user message that waited in the chat's queue while the agent was working (ADR 0010).
+	FollowUp bool `json:"followUp,omitempty"`
 }
 
 type state struct {
@@ -63,6 +65,8 @@ type Store struct {
 	dir string
 	mu  sync.Mutex
 	st  state
+	// queue holds the follow-up messages by session id (queue.go), loaded on first use.
+	queue map[string][]FollowUp
 }
 
 // ErrNotFound is a missing project or session.

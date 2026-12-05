@@ -67,6 +67,30 @@ type SessionStatus struct {
 	Status string
 }
 
+// QueueItem is one follow-up message waiting in a chat's queue (ADR 0010).
+type QueueItem struct {
+	ID        string
+	Text      string
+	CreatedAt string
+}
+
+// QueueChanged is the chat's follow-up queue after a change: Items are the messages still waiting (oldest first), Held
+// says they will not be sent by themselves (the run ended by Stop or an error, or nothing runs). Delivered is the
+// message that has just left the queue as the next turn; the event's RunID is the run that turn starts.
+type QueueChanged struct {
+	Ref
+	Items     []QueueItem
+	Held      bool
+	Delivered *QueueItem
+}
+
+// RunOutcome is the PromptOutcome of a run that no HTTP answer carries: a follow-up delivered from the queue. Fields
+// are the outcome's own keys (status, text, error, usage, toolCalls, filesChanged, continues).
+type RunOutcome struct {
+	Ref
+	Fields map[string]any
+}
+
 // Usage is the token usage of a run. UsageEvent carries it on the wire.
 type Usage struct {
 	InputTokens      int64 `json:"inputTokens"`
@@ -123,6 +147,26 @@ func (e FilesChanged) Wire() map[string]any {
 	}
 	return e.wire("files.changed", "paths", paths)
 }
+func (e QueueChanged) Wire() map[string]any {
+	items := make([]any, len(e.Items))
+	for i, it := range e.Items {
+		items[i] = map[string]any{"id": it.ID, "text": it.Text, "createdAt": it.CreatedAt}
+	}
+	m := e.wire("queue.changed", "items", items, "held", e.Held)
+	if e.Delivered != nil {
+		m["delivered"] = map[string]any{"id": e.Delivered.ID, "text": e.Delivered.Text, "createdAt": e.Delivered.CreatedAt}
+	}
+	return m
+}
+func (e RunOutcome) Wire() map[string]any {
+	m := e.wire("run.outcome")
+	for k, v := range e.Fields {
+		if k != "runId" {
+			m[k] = v
+		}
+	}
+	return m
+}
 func (e SessionStatus) Wire() map[string]any { return e.wire("session.status", "status", e.Status) }
 func (e UsageEvent) Wire() map[string]any {
 	u := e.Usage
@@ -138,4 +182,6 @@ func (ToolDelta) closed()         {}
 func (ToolFinished) closed()      {}
 func (FilesChanged) closed()      {}
 func (SessionStatus) closed()     {}
+func (QueueChanged) closed()      {}
+func (RunOutcome) closed()        {}
 func (UsageEvent) closed()        {}

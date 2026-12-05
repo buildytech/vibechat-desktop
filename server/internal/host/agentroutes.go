@@ -32,6 +32,11 @@ type activeRun struct {
 	cancel    context.CancelFunc
 	// run is the runtime's run, set once it started (nil while the session is being opened).
 	run codingagent.Run
+	// stopped: the user pressed Stop (or the chat was deleted, or the server closes); the queued follow-ups then wait
+	// instead of being sent by themselves (followups.go).
+	stopped bool
+	// sendNow is the queued follow-up to deliver the moment this run has stopped ("Send now" during a run).
+	sendNow string
 }
 
 func (h *Host) registerAgent() {
@@ -45,6 +50,11 @@ func (h *Host) registerAgent() {
 	h.router.Handle("GET /projects/:id/agent/sessions/:sid/export", h.exportSession)
 	h.router.Handle("POST /projects/:id/agent/sessions/:sid/abort", h.abort)
 	h.router.Handle("POST /projects/:id/agent/runs/:rid/feedback", h.feedback)
+	h.router.Handle("GET /projects/:id/agent/sessions/:sid/queue", h.queueList)
+	h.router.Handle("POST /projects/:id/agent/sessions/:sid/queue", h.queueAdd)
+	h.router.Handle("PUT /projects/:id/agent/sessions/:sid/queue/:qid", h.queueEdit)
+	h.router.Handle("DELETE /projects/:id/agent/sessions/:sid/queue/:qid", h.queueRemove)
+	h.router.Handle("POST /projects/:id/agent/sessions/:sid/queue/:qid/send", h.queueSendNow)
 }
 
 func (h *Host) agentCapabilities(w http.ResponseWriter, r *http.Request, prm Params) {
@@ -62,7 +72,7 @@ func (h *Host) agentCapabilities(w http.ResponseWriter, r *http.Request, prm Par
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{
 		"runtime": caps.Runtime, "runtimeLabel": caps.Label, "streaming": caps.Streaming, "tools": caps.Tools, "pty": caps.PTY, "snapshots": caps.Snapshots,
-		"cost_usage": caps.CostUsage, "evidence_pack": caps.EvidencePack, "subagents": caps.Subagents, "models": models,
+		"cost_usage": caps.CostUsage, "evidence_pack": caps.EvidencePack, "subagents": caps.Subagents, "models": models, "followUps": true,
 		"ui": map[string]bool{"showThinking": caps.ShowThinking, "showToolTrace": caps.ShowToolTrace},
 	})
 }
@@ -187,16 +197,18 @@ func (h *Host) stopRun(sid string) {
 		return
 	}
 	h.mu.Lock()
-	started := run.run
+	run.stopped = true
+	started, hardStop := run.run, run.cancel
 	h.mu.Unlock()
 	if started != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_ = started.Cancel(ctx)
 		cancel()
 	}
+	// The hard stop is this run's own: a follow-up that starts right after must not be cut by it.
 	go func() {
 		time.Sleep(15 * time.Second)
-		run.cancel()
+		hardStop()
 	}()
 }
 
@@ -206,6 +218,7 @@ func (h *Host) deleteSession(w http.ResponseWriter, _ *http.Request, prm Params)
 		return
 	}
 	h.stopRun(s.ID)
+	h.opts.Store.ClearFollowUps(s.ID)
 	h.removeWorktree(p, s)
 	_ = h.opts.Store.DeleteSession(s.ID)
 	w.WriteHeader(http.StatusNoContent)
@@ -300,10 +313,14 @@ func (h *Host) prompt(w http.ResponseWriter, r *http.Request, prm Params) {
 	}
 	h.runs[s.ID] = &activeRun{runID: runID, projectID: p.ID, cancel: cancel}
 	h.mu.Unlock()
+	// The chat is free again when this handler is done, unless finishRun already freed it or handed it to a follow-up.
+	released := false
 	defer func() {
-		h.mu.Lock()
-		delete(h.runs, s.ID)
-		h.mu.Unlock()
+		if !released {
+			h.mu.Lock()
+			delete(h.runs, s.ID)
+			h.mu.Unlock()
+		}
 	}()
 
 	row, err := h.opts.Store.Append(store.Message{SessionID: s.ID, Role: "user", Content: body.Text, ClientID: body.ClientMsgID, RunID: runID})
@@ -324,8 +341,19 @@ func (h *Host) prompt(w http.ResponseWriter, r *http.Request, prm Params) {
 
 	outcome := h.runPrompt(ctx, p, &s, body, ad, runID)
 	status, _ := outcome["status"].(string)
-	h.publish(s.ID, codingagent.SessionStatus{Ref: ref, Status: status})
+	// After a clean run the chat goes straight on with the oldest queued follow-up (ADR 0010); the answer says so.
+	next, more := h.finishRun(s.ID, status)
+	released = true
+	if more {
+		outcome["continues"] = true
+	} else {
+		h.publish(s.ID, codingagent.SessionStatus{Ref: ref, Status: status})
+		h.publishHeld(s.ID)
+	}
 	WriteJSON(w, http.StatusOK, outcome)
+	if more {
+		go h.deliverFollowUps(p.ID, s.ID, next)
+	}
 }
 
 // runPrompt does the run and answers the PromptOutcome; the transcript gets the assistant row either way.
@@ -358,10 +386,17 @@ func (h *Host) runPrompt(ctx context.Context, p store.Project, s *store.Session,
 	}
 	run := sess.Start(ctx, s.ID, runID, codingagent.Prompt{Text: h.promptFor(p, body.Text), Images: body.Images}, func(e codingagent.Event) { h.publish(s.ID, e) })
 	h.mu.Lock()
+	stopped := false
 	if active := h.runs[s.ID]; active != nil {
 		active.run = run
+		stopped = active.stopped
 	}
 	h.mu.Unlock()
+	if stopped { // Stop (or "send now") came while the session was being opened: stop the run the moment it exists
+		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = run.Cancel(cctx)
+		ccancel()
+	}
 	res, sendErr := run.Wait()
 	lctx, lcancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer lcancel()
@@ -433,6 +468,9 @@ func (h *Host) transcript(w http.ResponseWriter, r *http.Request, prm Params) {
 		if m.Feedback != "" {
 			row["feedback"] = m.Feedback
 		}
+		if m.FollowUp {
+			row["followUp"] = true
+		}
 		out = append(out, row)
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"messages": out})
@@ -462,6 +500,12 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, prm Params) {
 	}
 	if !send(codingagent.SessionStatus{Ref: codingagent.Ref{SessionID: s.ID}, Status: h.sessionStatus(s.ID)}) {
 		return
+	}
+	// The queue as it is now, so a Studio that (re)connects shows the waiting follow-ups.
+	if h.opts.Store.HasFollowUps(s.ID) {
+		if !send(h.queueEvent(s.ID, nil, "")) {
+			return
+		}
 	}
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()

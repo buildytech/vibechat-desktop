@@ -130,6 +130,7 @@
     "body": {
       "cost_usage": false,
       "evidence_pack": false,
+      "followUps": true,
       "models": [
         {
           "id": "cursor/auto",
