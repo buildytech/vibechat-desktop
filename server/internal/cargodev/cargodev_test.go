@@ -12,7 +12,21 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 )
+
+// waitPhase waits until the state file of dir says phase and answers it.
+func waitPhase(t *testing.T, dir string, phase buildstate.Phase) buildstate.State {
+	t.Helper()
+	var st buildstate.State
+	waitFor(t, "build phase "+string(phase), func() bool {
+		var err error
+		st, err = buildstate.Read(dir)
+		return err == nil && st.Phase == phase
+	})
+	return st
+}
 
 func write(t *testing.T, path, body string) {
 	t.Helper()
@@ -126,17 +140,35 @@ func TestRunShowsStatusThenSiteThenFailure(t *testing.T) {
 	if code, body := get(t, base+StatusPath); code != 200 || !strings.Contains(body, `"building":true`) || !strings.Contains(body, `"compiled":1`) {
 		t.Fatalf("status %d %s", code, body)
 	}
+	// The state file says the same, with the start time and what is being built; nothing is finished yet.
+	building := waitPhase(t, dir, buildstate.Building)
+	if building.BuildID != 1 || building.StartedAt == "" || building.FinishedAt != "" || building.SourceFingerprint != buildstate.Hash(Fingerprint(dir)) {
+		t.Fatalf("building: %+v", building)
+	}
 	write(t, filepath.Join(dir, "go"), "")
 	waitFor(t, "the site", func() bool {
 		code, body := get(t, base+"/")
 		return code == 200 && strings.Contains(body, "hello from the site")
 	})
+	ready := waitPhase(t, dir, buildstate.Ready)
+	if ready.BuildID != 1 || ready.FinishedAt == "" || ready.Error != "" || ready.LastGood == nil || ready.LastGood.BuildID != 1 || ready.SourceFingerprint != building.SourceFingerprint {
+		t.Fatalf("ready: %+v", ready)
+	}
 
-	// A broken edit: the previous build keeps serving.
+	// A broken edit: the previous build keeps serving, and the state says the new build failed, why, and which build
+	// the running site came from.
 	write(t, filepath.Join(dir, "src/main.rs"), "BROKEN\n")
-	time.Sleep(1500 * time.Millisecond)
+	failed := waitPhase(t, dir, buildstate.Failed)
 	if code, body := get(t, base+"/"); code != 200 || !strings.Contains(body, "hello") {
 		t.Fatalf("after a failed rebuild: %d %s", code, body)
+	}
+	if failed.BuildID != 2 || !strings.Contains(failed.Error, "E0425") || failed.LastGood == nil || failed.LastGood.BuildID != 1 ||
+		failed.SourceFingerprint == ready.SourceFingerprint || failed.SourceFingerprint != buildstate.Hash(Fingerprint(dir)) {
+		t.Fatalf("failed: %+v", failed)
+	}
+	if log := buildstate.ReadLog(dir, 1<<20); !strings.Contains(log, "=== build #1 ready") || !strings.Contains(log, "=== build #2 started") ||
+		!strings.Contains(log, "error[E0425]") || !strings.Contains(log, "=== build #2 failed") || strings.Contains(log, "hello from the site") {
+		t.Fatalf("build.log:\n%s", log)
 	}
 	// A fixed edit: rebuilt and served again.
 	write(t, filepath.Join(dir, "src/main.rs"), "fn main() { /* fixed */ }\n")
@@ -145,6 +177,9 @@ func TestRunShowsStatusThenSiteThenFailure(t *testing.T) {
 		code, body := get(t, base+"/")
 		return code == 200 && strings.Contains(body, "hello again")
 	})
+	if again := waitPhase(t, dir, buildstate.Ready); again.BuildID != 3 || again.Error != "" || again.LastGood.BuildID != 3 {
+		t.Fatalf("fixed: %+v", again)
+	}
 }
 
 func TestFirstBuildFailureServesTheLog(t *testing.T) {
@@ -171,6 +206,41 @@ func TestFirstBuildFailureServesTheLog(t *testing.T) {
 	})
 	if _, body := get(t, base+StatusPath); !strings.Contains(body, `"failed":true`) || !strings.Contains(body, `"log":`) || !strings.Contains(body, "E0425") {
 		t.Fatalf("status (a failure carries the end of the log) %s", body)
+	}
+	st := waitPhase(t, dir, buildstate.Failed)
+	if st.BuildID != 1 || !strings.HasPrefix(st.Error, "error[E0425]") || st.LastGood != nil || st.FinishedAt == "" {
+		t.Fatalf("first build failed: %+v", st)
+	}
+}
+
+// A site that dies while it starts fails the build too, with the site's own first output as the reason.
+func TestSiteThatDiesOnStartFailsTheBuild(t *testing.T) {
+	dir := t.TempDir()
+	cargo := filepath.Join(t.TempDir(), "cargo")
+	write(t, cargo, `#!/bin/sh
+case "$1" in
+build) echo "    Finished dev" ;;
+run) echo "thread main panicked: no such table users" >&2; exit 1 ;;
+esac
+`)
+	_ = os.Chmod(cargo, 0o755)
+	write(t, filepath.Join(dir, "src/main.rs"), "fn main() {}\n")
+	port := freePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{Dir: dir, Port: port, Lock: filepath.Join(t.TempDir(), "lock"), Poll: 100 * time.Millisecond, Out: io.Discard, Cargo: cargo})
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	st := waitPhase(t, dir, buildstate.Failed)
+	if !strings.Contains(st.Error, "exited right after it started") || !strings.Contains(st.Error, "no such table users") {
+		t.Fatalf("state: %+v", st)
+	}
+	if log := buildstate.ReadLog(dir, 1<<20); !strings.Contains(log, "no such table users") {
+		t.Fatalf("build.log:\n%s", log)
 	}
 }
 

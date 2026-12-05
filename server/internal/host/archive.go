@@ -16,8 +16,8 @@ import (
 // The project as a ZIP (GET /projects/:id/archive.zip): the source the agent made, without git, so the owner can take
 // the site away. What stays out follows the templates' .gitignore (server/internal/templates) plus what is never the
 // project's own: the git folder, installed packages, build output and caches, local env files (secrets; .env.example
-// stays), logs, OS litter and the agent's project-level tool config (sandbox/home.go). Symlinks are never followed
-// or stored (like the editor's file tree), so nothing outside the project folder can reach the archive.
+// stays), logs, OS litter, the host's own .vibechat folder (build state and log, the Go dev loop's binary and database)
+// and the agent's project-level tool config (sandbox/home.go). Symlinks are never followed or stored (like the editor's file tree), so nothing outside the project folder can reach the archive.
 const (
 	archiveMaxBytes = 512 << 20 // uncompressed total
 	archiveMaxFiles = 50000
@@ -25,7 +25,7 @@ const (
 
 var (
 	archiveSkipDirs = map[string]bool{
-		".git": true, "node_modules": true, "dist": true, "coverage": true, ".vite": true, ".cache": true,
+		".git": true, ".vibechat": true, "node_modules": true, "dist": true, "coverage": true, ".vite": true, ".cache": true,
 		".turbo": true, ".next": true, ".nuxt": true, ".svelte-kit": true, ".parcel-cache": true, ".output": true,
 	}
 	// Paths relative to the project root (slash form).

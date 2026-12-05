@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
@@ -17,7 +18,8 @@ type PreviewStatus struct {
 	// URL is the preview proxy origin (no token); "" when stopped.
 	URL   string
 	Error string
-	// Build is the Rust build of a PublicOrigin project (cargo-dev: building, ready, failed); nil for other runners.
+	// Build is the build of the project's dev loop (building, ready, failed; PublicOrigin projects also report the
+	// site's own state there); nil when the loop has not reported.
 	Build *PreviewBuild
 	// Log is the tail of the dev server's output for a PublicOrigin project (raw: redact before it leaves the host).
 	Log string
@@ -30,6 +32,12 @@ type PreviewBuild struct {
 	Step     string
 	Compiled int
 	Log      string
+	// Tracked is the build state machine (package buildstate): phase, build number, the source revision and
+	// fingerprint that were built, start and finish times, the trimmed error. nil before the dev loop has reported.
+	Tracked *buildstate.State
+	// CurrentFingerprint is the fingerprint of the build inputs on disk now: equal to Tracked.SourceFingerprint means
+	// the last build already contains every change.
+	CurrentFingerprint string
 }
 
 // Preview runs one dev server per project behind a loopback proxy with one-time tokens (internal/preview).
@@ -92,6 +100,11 @@ func (h *Host) ensurePreview(w http.ResponseWriter, r *http.Request, prm Params)
 		WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// The build state and log the dev loop writes in .vibechat are the host's, never the project's: out of git, so a
+	// "Studio edits" or agent commit does not pick them up.
+	if err := excludeFromGit(p.Path, "/"+previewReportDir+"/"); err != nil {
+		h.opts.Log("preview: " + err.Error())
+	}
 	st, err := h.opts.Preview.Ensure(p.ID, p.Path, tpl)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "Could not start the preview: "+err.Error())
@@ -140,8 +153,8 @@ func (h *Host) previewStatus(w http.ResponseWriter, _ *http.Request, prm Params)
 	if st.Error != "" {
 		out["error"] = redact(st.Error)
 	}
-	if b := st.Build; b != nil && pub {
-		out["build"] = map[string]any{"state": b.State, "step": redact(b.Step), "compiled": b.Compiled, "log": redact(b.Log)}
+	if b := st.Build; b != nil {
+		out["build"] = buildJSON(b, pub)
 	}
 	WriteJSON(w, http.StatusOK, out)
 }
@@ -157,4 +170,46 @@ func (h *Host) previewGrant(w http.ResponseWriter, _ *http.Request, prm Params) 
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"url": url, "expiresAt": exp.UTC().Format(time.RFC3339)})
+}
+
+// buildJSON is the `build` object of GET /projects/:id/status and of .vibechat/preview-status.json (agentpreview.go).
+// state, step, compiled and log are the older fields (a PublicOrigin project's site state); the rest is the build state
+// machine: phase idle | building | ready | failed, the build number, the source revision and fingerprint that were built,
+// whether they are still the sources on disk (upToDate), when the build started and finished, the trimmed error and the
+// last good build (the one the running site came from).
+func buildJSON(b *PreviewBuild, pub bool) map[string]any {
+	out := map[string]any{"state": b.State, "step": redact(b.Step), "compiled": b.Compiled}
+	if pub {
+		out["log"] = redact(b.Log)
+	}
+	t := b.Tracked
+	if t == nil {
+		return out
+	}
+	out["phase"], out["buildId"] = string(t.Phase), t.BuildID
+	out["runner"] = t.Runner
+	if t.SourceRevision != "" {
+		out["sourceRevision"] = t.SourceRevision
+	}
+	if t.SourceFingerprint != "" {
+		out["sourceFingerprint"] = t.SourceFingerprint
+		if b.CurrentFingerprint != "" {
+			out["currentSourceFingerprint"] = b.CurrentFingerprint
+			out["upToDate"] = b.CurrentFingerprint == t.SourceFingerprint
+		}
+	}
+	if t.StartedAt != "" {
+		out["buildStartedAt"] = t.StartedAt
+	}
+	if t.FinishedAt != "" {
+		out["buildFinishedAt"] = t.FinishedAt
+		out["durationMs"] = t.DurationMs
+	}
+	if t.Error != "" {
+		out["error"] = redact(t.Error)
+	}
+	if t.LastGood != nil {
+		out["lastGood"] = t.LastGood
+	}
+	return out
 }

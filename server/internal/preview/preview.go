@@ -39,7 +39,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 	"github.com/buildytech/vibechat-desktop/server/internal/cargodev"
+	"github.com/buildytech/vibechat-desktop/server/internal/godev"
 	"github.com/buildytech/vibechat-desktop/server/internal/host"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
@@ -141,6 +143,13 @@ type server struct {
 	stopping bool
 	// publicOrigin: forward the browser's origin and keep the app's own security headers (templates.Profile).
 	publicOrigin bool
+	// dir is the project folder; fp answers the build inputs' fingerprint text of this runner; rec is the host's own
+	// build recorder (a Vite dev server: the host watches and checks it), nil when the dev loop (cargo-dev, go-dev)
+	// writes the state itself; cancel ends the host's watcher.
+	dir    string
+	fp     func(string) string
+	rec    *buildstate.Recorder
+	cancel context.CancelFunc
 }
 
 // base is the state without asking the dev server anything (safe under the manager's lock).
@@ -160,17 +169,44 @@ func (s *server) snapshot() host.PreviewStatus {
 	s.mu.Lock()
 	pub, alive := s.publicOrigin, s.status != "exited"
 	s.mu.Unlock()
+	tracked := s.tracked()
 	if !pub {
+		if tracked != nil {
+			if !alive && tracked.Phase == buildstate.Building {
+				// The dev server died in the middle of a build (the recorder's last write may be older than the exit).
+				cp := *tracked
+				cp.Phase, cp.Error = buildstate.Failed, "the dev server exited"
+				tracked = &cp
+			}
+			st.Build = &host.PreviewBuild{State: string(tracked.Phase), Step: tracked.Step, Compiled: tracked.Compiled, Tracked: tracked, CurrentFingerprint: s.currentFingerprint()}
+		}
 		return st
 	}
 	st.Log = s.out.Tail()
 	if !alive {
-		st.Build = &host.PreviewBuild{State: "failed", Log: lastLines(st.Log, 30)}
+		st.Build = &host.PreviewBuild{State: "failed", Log: lastLines(st.Log, 30), Tracked: tracked}
 		return st
 	}
 	// A Cargo preview answers HTTP from its first second (the build status page holds the port), so "running" and
 	// "ready" alone say nothing about the site: the cargo-dev status tells building, failed or the site itself.
 	b := s.probeBuild()
+	b.Tracked = tracked
+	if tracked != nil {
+		b.CurrentFingerprint = s.currentFingerprint()
+		// The build state machine knows what the status page cannot: a rebuild behind a site that still runs, or a
+		// failed rebuild (the old site keeps answering, so the page alone would say ready).
+		switch tracked.Phase {
+		case buildstate.Building:
+			if b.State == "ready" {
+				b.State, b.Step, b.Compiled = "building", tracked.Step, tracked.Compiled
+			}
+		case buildstate.Failed:
+			b.State = "failed"
+			if b.Log == "" {
+				b.Log = tracked.Error
+			}
+		}
+	}
 	st.Build = &b
 	switch b.State {
 	case "building":
@@ -181,6 +217,30 @@ func (s *server) snapshot() host.PreviewStatus {
 		st.Status, st.Ready = "running", true
 	}
 	return st
+}
+
+// tracked is the build state machine's state: the host's own recorder, or the file the dev loop writes in the project
+// folder; nil when there is none yet.
+func (s *server) tracked() *buildstate.State {
+	if s.rec != nil {
+		st := s.rec.State()
+		return &st
+	}
+	if s.dir == "" {
+		return nil
+	}
+	st, err := buildstate.Read(s.dir)
+	if err != nil {
+		return nil
+	}
+	return &st
+}
+
+func (s *server) currentFingerprint() string {
+	if s.fp == nil || s.dir == "" {
+		return ""
+	}
+	return buildstate.Hash(s.fp(s.dir))
 }
 
 // probeBuild asks the cargo-dev loop (cargodev.StatusPath on the dev port) where it is: JSON while the build status
@@ -297,6 +357,25 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 	cmd.Env = env
 	out := &tailBuffer{max: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
+	// The build state (package buildstate): a dev loop that builds (cargo-dev, go-dev) writes it in the project folder
+	// from inside the jail; for a Vite dev server the host is the recorder. Either way it starts idle: the state file
+	// of an earlier run must not be taken for this one.
+	fp := fingerprintFor(p.Runner)
+	var rec *buildstate.Recorder
+	var vw *viteWatch
+	switch p.Runner {
+	case "vite-bun":
+		rec = buildstate.New(dir, "vite", func() string { return viteFingerprint(dir) })
+		rec.Begin("Starting the dev server")
+		vw = &viteWatch{dir: dir, base: "http://127.0.0.1:" + strconv.Itoa(devPort), rec: rec, client: &http.Client{Timeout: 20 * time.Second}, poll: time.Second}
+		sink := &viteLineSink{rec: rec}
+		vw.sink = sink
+		cmd.Stdout, cmd.Stderr = io.MultiWriter(out, sink), io.MultiWriter(out, sink)
+	case "cargo":
+		buildstate.New(dir, "cargo-dev", nil)
+	case "go-templ":
+		buildstate.New(dir, "go-dev", nil)
+	}
 	procgroup.Prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		closeLn()
@@ -307,11 +386,16 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 		id: id, cmd: cmd, done: make(chan struct{}), devPort: devPort, ln: ln, out: out,
 		origin: origin, session: randomHex(24), status: "starting",
 		grants: map[string]time.Time{}, publicOrigin: p.PublicOrigin,
+		dir: dir, fp: fp, rec: rec,
 	}
 	s.handle = s.handler()
 	if ln != nil {
 		s.http = &http.Server{Handler: s.handle, ReadHeaderTimeout: 30 * time.Second}
 		go func() { _ = s.http.Serve(ln) }()
+	}
+	var watchCtx context.Context
+	if vw != nil {
+		watchCtx, s.cancel = context.WithCancel(context.Background())
 	}
 	go func() {
 		err := cmd.Wait()
@@ -321,12 +405,67 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 			s.err = strings.TrimSpace(fmt.Sprintf("dev server exited (%v)\n%s", err, out.String()))
 		}
 		s.mu.Unlock()
+		if s.cancel != nil {
+			s.cancel()
+		}
+		s.mu.Lock()
+		stopping := s.stopping
+		s.mu.Unlock()
+		if s.rec != nil && !stopping {
+			s.rec.Fail("the dev server exited (" + errText(err) + ")\n" + out.String())
+		}
 		close(s.done)
 	}()
+	if vw != nil {
+		go vw.run(watchCtx, s.waitDevAnswer)
+	}
 	go s.waitReady()
 	m.projects[id] = s
 	m.log(fmt.Sprintf("preview %s: %s (%s, dev 127.0.0.1:%d, proxy %s)", id, strings.Join(argv, " "), mode, devPort, s.origin))
 	return s.base(), nil
+}
+
+func errText(err error) string {
+	if err == nil {
+		return "exit 0"
+	}
+	return err.Error()
+}
+
+// fingerprintFor is the build-input fingerprint function of a runner (nil when the runner has none).
+func fingerprintFor(runner string) func(string) string {
+	switch runner {
+	case "vite-bun":
+		return viteFingerprint
+	case "cargo":
+		return cargodev.Fingerprint
+	case "go-templ":
+		return godev.Fingerprint
+	}
+	return nil
+}
+
+// waitDevAnswer waits until the dev server answers HTTP on its port (or ctx ends, or the wait runs out).
+func (s *server) waitDevAnswer(ctx context.Context) bool {
+	client := &http.Client{Timeout: 3 * time.Second}
+	deadline := time.Now().Add(readyWait)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-s.done:
+			return false
+		case <-time.After(300 * time.Millisecond):
+		}
+		if res, err := client.Get("http://127.0.0.1:" + strconv.Itoa(s.devPort) + "/"); err == nil {
+			res.Body.Close()
+			return true
+		}
+	}
+	if s.rec != nil {
+		s.rec.FailText("the dev server did not answer within " + readyWait.String())
+	}
+	return false
 }
 
 func (s *server) waitReady() {
@@ -401,6 +540,9 @@ func (m *Manager) stopLocked(id string) {
 	s.mu.Lock()
 	s.stopping = true
 	s.mu.Unlock()
+	if s.cancel != nil {
+		s.cancel()
+	}
 	procgroup.Stop(s.cmd, s.done, 5*time.Second)
 	if s.http == nil {
 		return

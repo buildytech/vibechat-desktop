@@ -84,6 +84,10 @@ func TestProjectArchive(t *testing.T) {
 		".ui8px/telemetry/t.json":        "{}",
 		"packages/web/node_modules/y.js": "y",
 		"packages/web/src/main.ts":       "main",
+		".vibechat/build-state.json":     "{}",
+		".vibechat/build.log":            "log",
+		".vibechat/pb_data/data.db":      "db",
+		".vibechat/bin/site":             "binary",
 	})
 	outside := t.TempDir()
 	writeTree(t, outside, map[string]string{"secret.txt": "outside", "dir/inner.txt": "outside"})
@@ -125,7 +129,7 @@ func TestProjectArchive(t *testing.T) {
 		}
 	}
 	for _, n := range names {
-		for _, bad := range []string{".git/", "node_modules/", "dist/", ".vite/", ".cache/", ".ui8px/telemetry/", "leak", "inside-link", "src/up"} {
+		for _, bad := range []string{".git/", ".vibechat/", "node_modules/", "dist/", ".vite/", ".cache/", ".ui8px/telemetry/", "leak", "inside-link", "src/up"} {
 			if strings.HasPrefix(n, bad) || strings.Contains(n, "/"+bad) || strings.HasPrefix(n, "src/"+bad) {
 				t.Errorf("%s should be left out", n)
 			}

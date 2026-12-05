@@ -110,6 +110,10 @@ the agent could not tell that from a dead site. Now:
 - While a ZIP import is open, `GET /projects/:id/status` carries `setup` (toolchain, fetch, build, the last output line,
   crates compiled so far) and the import wait shows it instead of a bare spinner.
 
+Addendum (ADR 0009): the files above now also carry the build state machine (`build.phase`, the built revision, start and
+finish times, the error), `heartbeatAt` replaces `updatedAt` as the heartbeat (the old field stays), `build.log` holds the
+compiler output, and every project with a dev server gets them, not only Cargo ones.
+
 ### 6. Templates from disk, no rebuild
 
 Laravel Rust's `embed!` reads the files from the source folder when `APP_DEBUG` is on (owner confirmed for MiniJinja),

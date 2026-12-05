@@ -62,8 +62,10 @@ func TestPublicOriginIsOnProjectAndStatus(t *testing.T) {
 	if b["state"] != "failed" || b["compiled"].(float64) != 7 || strings.Contains(mustJSON(st), "abc123") || !strings.Contains(b["log"].(string), "could not compile") {
 		t.Fatalf("build: %v", st)
 	}
+	// A project that is not PublicOrigin reports the build too (the fake answers the same state for every project), but
+	// not the site's raw log, which stays a PublicOrigin matter.
 	_, plain := call(t, e.host, "GET", "/projects/"+mustProject(t, e, "other")["id"].(string)+"/status", nil)
-	if plain["publicOrigin"] != false || plain["build"] != nil {
+	if pb, _ := plain["build"].(map[string]any); plain["publicOrigin"] != false || pb["state"] != "failed" || pb["log"] != nil {
 		t.Fatalf("plain status: %v", plain)
 	}
 }
@@ -187,4 +189,13 @@ func TestHiddenFromTheTree(t *testing.T) {
 	if !hiddenDirs[".vibechat"] {
 		t.Fatal(".vibechat shows in the file tree")
 	}
+}
+
+func mustStored(t *testing.T, e testEnv, id string) store.Project {
+	t.Helper()
+	p, err := e.host.opts.Store.Project(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

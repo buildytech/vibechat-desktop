@@ -108,7 +108,7 @@ func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p coding
 		r.err = errors.New("boom")
 	case text == "peek":
 		got := map[string]string{}
-		for _, n := range []string{".vibechat/preview-status.json", ".vibechat/preview.log"} {
+		for _, n := range []string{".vibechat/preview-status.json", ".vibechat/preview.log", ".vibechat/build.log"} {
 			b, _ := os.ReadFile(filepath.Join(s.cwd, n))
 			got[n] = string(b)
 		}

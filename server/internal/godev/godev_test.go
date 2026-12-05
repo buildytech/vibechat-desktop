@@ -13,7 +13,23 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 )
+
+// phaseIs waits for the state file of dir to say phase and answers it.
+func phaseIs(t *testing.T, dir string, phase buildstate.Phase) buildstate.State {
+	t.Helper()
+	var st buildstate.State
+	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if got, err := buildstate.Read(dir); err == nil && got.Phase == phase {
+			return got
+		}
+	}
+	st, _ = buildstate.Read(dir)
+	t.Fatalf("want phase %s, state %+v", phase, st)
+	return st
+}
 
 const siteMain = `package main
 
@@ -108,28 +124,41 @@ func TestRunBuildsServesAndRebuilds(t *testing.T) {
 		<-done
 	}()
 	waitFor(t, port, http.StatusInternalServerError, "The Go build failed")
+	first := phaseIs(t, dir, buildstate.Failed)
+	if first.BuildID != 1 || first.Error == "" || !strings.Contains(first.Error, "msg.go") || first.LastGood != nil {
+		t.Fatalf("first build: %+v", first)
+	}
 	write(t, dir, "cmd/site/msg.go", "package main\n\nconst MSG = \"v1\"\n")
 	waitFor(t, port, http.StatusOK, "v1 shop "+filepath.Join(dir, ".vibechat/pb_data"))
+	if ready := phaseIs(t, dir, buildstate.Ready); ready.BuildID != 2 || ready.Error != "" || ready.LastGood == nil || ready.LastGood.BuildID != 2 {
+		t.Fatalf("ready: %+v", ready)
+	}
 	write(t, dir, "cmd/site/msg.go", "package main\n\nconst MSG = \"v2\"\n")
 	waitFor(t, port, http.StatusOK, "v2")
 	write(t, dir, "cmd/site/msg.go", "package main\n\nconst MSG = v3 broken\n")
-	time.Sleep(3 * time.Second)
+	failed := phaseIs(t, dir, buildstate.Failed)
 	waitFor(t, port, http.StatusOK, "v2")
+	if failed.BuildID != 4 || failed.LastGood == nil || failed.LastGood.BuildID != 3 || failed.SourceFingerprint != buildstate.Hash(Fingerprint(dir)) {
+		t.Fatalf("broken edit: %+v", failed)
+	}
+	if log := buildstate.ReadLog(dir, 1<<20); !strings.Contains(log, "$ go build") || !strings.Contains(log, "=== build #4 failed") || !strings.Contains(log, "msg.go") {
+		t.Fatalf("build.log:\n%s", log)
+	}
 }
 
 func TestFingerprintIgnoresGeneratedAndOutput(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a.go", "package a")
-	before := fingerprint(dir)
+	before := Fingerprint(dir)
 	write(t, dir, "a_templ.go", "package a")
 	write(t, dir, "sections_gen.go", "package a")
 	write(t, dir, ".vibechat/bin/site", "x")
 	write(t, dir, ".git/HEAD", "x")
-	if fingerprint(dir) != before {
+	if Fingerprint(dir) != before {
 		t.Fatal("generated files or output changed the fingerprint")
 	}
 	write(t, dir, "b.templ", "x")
-	if fingerprint(dir) == before {
+	if Fingerprint(dir) == before {
 		t.Fatal("a source change did not change the fingerprint")
 	}
 	if !templStale(dir) {

@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
@@ -64,7 +65,7 @@ func Run(ctx context.Context, o Options) error {
 	if o.Cargo == "" {
 		o.Cargo = "cargo"
 	}
-	l := &loop{o: o}
+	l := &loop{o: o, rec: buildstate.New(o.Dir, "cargo-dev", func() string { return Fingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10}}
 	defer l.stop()
 	print := func(format string, a ...any) { fmt.Fprintf(o.Out, "cargo-dev: "+format+"\n", a...) }
 	last := Fingerprint(o.Dir)
@@ -73,8 +74,10 @@ func Run(ctx context.Context, o Options) error {
 	if log, err := l.build(ctx); err != nil {
 		print("build failed (serving the log until a build succeeds)")
 		l.setFailed(log)
+		l.rec.Fail(log)
 	} else if err := l.start(); err != nil {
 		l.setFailed(err.Error())
+		l.rec.Fail(err.Error())
 	} else {
 		l.waitReady(ctx)
 	}
@@ -104,12 +107,14 @@ func Run(ctx context.Context, o Options) error {
 			if !running {
 				l.setFailed(log)
 			}
+			l.rec.Fail(log)
 			continue
 		}
 		l.stop()
 		if err := l.start(); err != nil {
 			l.serveStatus()
 			l.setFailed(err.Error())
+			l.rec.Fail(err.Error())
 			continue
 		}
 		l.waitReady(ctx)
@@ -120,6 +125,9 @@ type loop struct {
 	o    Options
 	cmd  *exec.Cmd
 	done chan struct{}
+	// rec is the build state and build.log (package buildstate); siteOut is the first output of the site after a start.
+	rec     *buildstate.Recorder
+	siteOut *buildstate.Tail
 
 	mu       sync.Mutex
 	srv      *http.Server
@@ -135,6 +143,7 @@ func (l *loop) build(ctx context.Context) (string, error) {
 	l.mu.Lock()
 	l.building, l.failed, l.step, l.compiled, l.since = true, "", "Waiting for another build to finish", 0, time.Now()
 	l.mu.Unlock()
+	l.rec.Begin("Waiting for another build to finish")
 	defer func() {
 		l.mu.Lock()
 		l.building = false
@@ -142,18 +151,22 @@ func (l *loop) build(ctx context.Context) (string, error) {
 	}()
 	release, err := golock.Lock(ctx, l.o.Lock)
 	if err != nil {
+		l.rec.Line(err.Error())
 		return err.Error(), err
 	}
 	defer release()
 	l.setStep("cargo build")
+	l.rec.Step("cargo build", 0)
 	var out bytes.Buffer
 	fmt.Fprintf(io.MultiWriter(&out, l.o.Out), "$ %s build\n", l.o.Cargo)
+	l.rec.Line("$ " + l.o.Cargo + " build")
 	c := procgroup.CommandContext(ctx, l.o.Cargo, "build")
 	c.Dir = l.o.Dir
 	pr, pw := io.Pipe()
 	c.Stdout, c.Stderr = pw, pw
 	if err := c.Start(); err != nil {
 		pw.Close()
+		l.rec.Line(err.Error())
 		return err.Error(), err
 	}
 	scanned := make(chan struct{})
@@ -164,11 +177,14 @@ func (l *loop) build(ctx context.Context) (string, error) {
 		for sc.Scan() {
 			line := sc.Text()
 			fmt.Fprintln(io.MultiWriter(&out, l.o.Out), line)
+			l.rec.Line(line)
 			if s := strings.TrimSpace(line); strings.HasPrefix(s, "Compiling ") {
 				l.mu.Lock()
 				l.compiled++
 				l.step = s
+				n := l.compiled
 				l.mu.Unlock()
+				l.rec.Step(s, n)
 			}
 		}
 		_, _ = io.Copy(io.Discard, pr)
@@ -194,8 +210,10 @@ func (l *loop) setFailed(log string) {
 // start runs the site with `cargo run` (cargo picks the binary: default-run or the only one) on the preview port.
 func (l *loop) start() error {
 	l.closeStatus()
+	l.rec.Step("Starting the site", l.rec.State().Compiled)
+	l.siteOut.Reset()
 	c := procgroup.Command(l.o.Cargo, "run", "--quiet")
-	c.Dir, c.Stdout, c.Stderr = l.o.Dir, l.o.Out, l.o.Out
+	c.Dir, c.Stdout, c.Stderr = l.o.Dir, io.MultiWriter(l.o.Out, l.siteOut), io.MultiWriter(l.o.Out, l.siteOut)
 	c.Env = append(os.Environ(), SiteEnv(l.o.Port)...)
 	if err := c.Start(); err != nil {
 		return err
@@ -216,6 +234,8 @@ func (l *loop) waitReady(ctx context.Context) {
 				res.Body.Close()
 				if res.StatusCode < 500 {
 					fmt.Fprintf(l.o.Out, "cargo-dev: site ready (%s %d)\n", p, res.StatusCode)
+					l.siteOut.Freeze()
+					l.rec.Succeed()
 					return
 				}
 			}
@@ -226,13 +246,28 @@ func (l *loop) waitReady(ctx context.Context) {
 			l.cmd = nil
 			l.serveStatus()
 			l.setFailed("The site exited right after it started; see the preview log.")
+			l.siteFailed("The site exited right after it started")
 			return
 		case <-ctx.Done():
 			return
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	fmt.Fprintln(l.o.Out, "cargo-dev: the site did not answer within two minutes")
+	if ctx.Err() == nil {
+		fmt.Fprintln(l.o.Out, "cargo-dev: the site did not answer within two minutes")
+		l.siteFailed("The site started but did not answer HTTP within two minutes")
+	}
+}
+
+// siteFailed ends the build as failed because the site did not come up: the first output of the site is the reason.
+func (l *loop) siteFailed(reason string) {
+	l.siteOut.Freeze()
+	if out := strings.TrimSpace(l.siteOut.String()); out != "" {
+		l.rec.Line("--- the site's output while it started ---")
+		l.rec.Line(out)
+		reason += "\n" + out
+	}
+	l.rec.FailText(reason)
 }
 
 func (l *loop) stop() {

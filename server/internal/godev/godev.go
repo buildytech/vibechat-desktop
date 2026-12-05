@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
 	"github.com/buildytech/vibechat-desktop/server/internal/golock"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
@@ -52,18 +53,20 @@ func Run(ctx context.Context, o Options) error {
 	if o.Out == nil {
 		o.Out = os.Stdout
 	}
-	l := &loop{o: o}
+	l := &loop{o: o, rec: buildstate.New(o.Dir, "go-dev", func() string { return Fingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10}}
 	defer l.stop()
 	print := func(format string, a ...any) { fmt.Fprintf(o.Out, "go-dev: "+format+"\n", a...) }
-	last := fingerprint(o.Dir)
+	last := Fingerprint(o.Dir)
 	// The first build of a project can take minutes on a small server: the preview answers at once with a page
 	// that reloads itself until the site is up.
 	l.serveBuilding()
 	if log, err := l.build(ctx); err != nil {
 		print("build failed (serving the log until a build succeeds)")
 		l.serveError(log)
+		l.rec.Fail(log)
 	} else if err := l.start(); err != nil {
 		l.serveError(err.Error())
+		l.rec.Fail(err.Error())
 	} else {
 		l.waitHealthy(ctx)
 	}
@@ -75,13 +78,13 @@ func Run(ctx context.Context, o Options) error {
 			return nil
 		case <-t.C:
 		}
-		fp := fingerprint(o.Dir)
+		fp := Fingerprint(o.Dir)
 		if fp == last {
 			continue
 		}
 		// Wait for the writes to settle (an agent edit is several files).
 		time.Sleep(300 * time.Millisecond)
-		last = fingerprint(o.Dir)
+		last = Fingerprint(o.Dir)
 		print("change: rebuilding")
 		log, err := l.build(ctx)
 		if err != nil {
@@ -89,11 +92,13 @@ func Run(ctx context.Context, o Options) error {
 			if l.cmd == nil {
 				l.serveError(log)
 			}
+			l.rec.Fail(log)
 			continue
 		}
 		l.stop()
 		if err := l.start(); err != nil {
 			l.serveError(err.Error())
+			l.rec.Fail(err.Error())
 			continue
 		}
 		l.waitHealthy(ctx)
@@ -110,19 +115,36 @@ func (l *loop) waitHealthy(ctx context.Context) {
 			res.Body.Close()
 			if res.StatusCode == http.StatusOK {
 				fmt.Fprintln(l.o.Out, "go-dev: site ready (/healthz 200)")
+				l.siteOut.Freeze()
+				l.rec.Succeed()
 				return
 			}
 		}
 		select {
 		case <-l.done:
 			fmt.Fprintln(l.o.Out, "go-dev: the site exited")
+			l.siteFailed("The site exited right after it started")
 			return
 		case <-ctx.Done():
 			return
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	fmt.Fprintln(l.o.Out, "go-dev: the site did not answer /healthz within a minute")
+	if ctx.Err() == nil {
+		fmt.Fprintln(l.o.Out, "go-dev: the site did not answer /healthz within a minute")
+		l.siteFailed("The site started but /healthz did not answer 200 within a minute")
+	}
+}
+
+// siteFailed ends the build as failed because the site did not come up: its first output is the reason.
+func (l *loop) siteFailed(reason string) {
+	l.siteOut.Freeze()
+	if out := strings.TrimSpace(l.siteOut.String()); out != "" {
+		l.rec.Line("--- the site's output while it started ---")
+		l.rec.Line(out)
+		reason += "\n" + out
+	}
+	l.rec.FailText(reason)
 }
 
 type loop struct {
@@ -131,18 +153,24 @@ type loop struct {
 	done chan struct{}
 	errS *http.Server
 	mu   sync.Mutex
+	// rec is the build state and build.log (package buildstate); siteOut is the first output of the site after a start.
+	rec     *buildstate.Recorder
+	siteOut *buildstate.Tail
 }
 
 // build runs the generators and go build under the server's build lock; it returns the combined output.
 func (l *loop) build(ctx context.Context) (string, error) {
+	l.rec.Begin("Waiting for another build to finish")
 	release, err := golock.Lock(ctx, l.o.Cache)
 	if err != nil {
+		l.rec.Line(err.Error())
 		return err.Error(), err
 	}
 	defer release()
 	var out bytes.Buffer
-	w := io.MultiWriter(&out, l.o.Out)
+	w := io.MultiWriter(&out, l.o.Out, l.rec)
 	run := func(argv ...string) error {
+		l.rec.Step(strings.Join(argv, " "), 0)
 		fmt.Fprintf(w, "$ %s\n", strings.Join(argv, " "))
 		c := procgroup.CommandContext(ctx, argv[0], argv[1:]...)
 		c.Dir, c.Stdout, c.Stderr = l.o.Dir, w, w
@@ -159,6 +187,7 @@ func (l *loop) build(ctx context.Context) (string, error) {
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(l.o.Dir, binDir), 0o755); err != nil {
+		l.rec.Line(err.Error())
 		return err.Error(), err
 	}
 	next := filepath.Join(binDir, "site.next")
@@ -166,6 +195,7 @@ func (l *loop) build(ctx context.Context) (string, error) {
 		return out.String(), err
 	}
 	if err := os.Rename(filepath.Join(l.o.Dir, next), filepath.Join(l.o.Dir, binDir, "site")); err != nil {
+		l.rec.Line(err.Error())
 		return err.Error(), err
 	}
 	return out.String(), nil
@@ -189,8 +219,10 @@ func (l *loop) start() error {
 			args = append(args, "--preset", string(m[1]))
 		}
 	}
+	l.rec.Step("Starting the site", 0)
+	l.siteOut.Reset()
 	c := procgroup.Command(filepath.Join(l.o.Dir, binDir, "site"), args...)
-	c.Dir, c.Stdout, c.Stderr = l.o.Dir, l.o.Out, l.o.Out
+	c.Dir, c.Stdout, c.Stderr = l.o.Dir, io.MultiWriter(l.o.Out, l.siteOut), io.MultiWriter(l.o.Out, l.siteOut)
 	c.Env = append(os.Environ(), "SITE_DATA_DIR="+filepath.Join(l.o.Dir, dataDir))
 	if err := c.Start(); err != nil {
 		return err
@@ -270,8 +302,8 @@ func generated(name string) bool {
 	return strings.HasSuffix(name, "_templ.go") || strings.HasSuffix(name, "_gen.go") || strings.HasSuffix(name, "_templ.txt")
 }
 
-// fingerprint is the size and mtime of every source file (polling: inotify is not available in every jail).
-func fingerprint(dir string) string {
+// Fingerprint is the size and mtime of every source file (polling: inotify is not available in every jail).
+func Fingerprint(dir string) string {
 	var b strings.Builder
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
