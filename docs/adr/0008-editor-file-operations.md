@@ -26,7 +26,8 @@ the same auth as every seam route (the session cookie or the host token, nothing
   resolved, so a symlink inside the project cannot reach the repository or the host's own folder, and none can lead out.
 - Only `.git` and `.vibechat` are protected. `.cursor/` is the owner's content: the agent's sandbox mounts it read-only
   (and cannot ask for approval), so these routes, which act as the owner on the host, are the way to edit or delete
-  there. The host rewrites its own tool config files in `.cursor/` before a run, so deleting those is harmless.
+  there. Nothing there is host internals: a project-level `.cursor/hooks.json` or `sandbox.json` is refused by
+  `sandbox.CheckWorkspace` before every run (the run fails closed), so creating one here cannot loosen the sandbox.
 - Symlinks are never moved or copied (the tree hides them as well); deleting one removes only the link. Special files
   are not copied.
 - A target is never overwritten (409). A path cannot move or copy into itself (400). A folder needs `recursive: true`
