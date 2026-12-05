@@ -71,11 +71,21 @@ func wantStatus(t *testing.T, what string, got, want int, out map[string]any) {
 	}
 }
 
-// badPaths are refused by every operation, whatever it does with them.
+// badPaths are refused by every operation, whatever it does with them: 400 for a malformed path, 403 for a path that
+// is or lies inside a protected folder (.git, .cursor, .vibechat; see badStatus).
 var badPaths = []string{
 	"", "  ", "/etc/passwd", `\windows`, "C:/x", "../x", "a/../../x", "a/..", "..", ".", "a//b", "a/./b", "a\\b",
-	".git", ".git/config", "src/.git/x", ".GIT/config", ".vibechat", ".vibechat/preview.log", "x/.VibeChat/y",
+	".git", ".git/config", "src/.git/x", ".GIT/config", ".cursor", ".cursor/rules/r.mdc", "x/.CURSOR/y", ".vibechat", ".vibechat/preview.log", "x/.VibeChat/y",
 	"a\x00b", "a\x01b", strings.Repeat("a", 300), strings.Repeat("a/", 600),
+}
+
+func badStatus(p string) int {
+	for _, part := range strings.Split(p, "/") {
+		if isProtectedName(part) {
+			return http.StatusForbidden
+		}
+	}
+	return http.StatusBadRequest
 }
 
 func TestFsCreate(t *testing.T) {
@@ -125,7 +135,7 @@ func TestFsCreate(t *testing.T) {
 	}
 	for _, bad := range badPaths {
 		code, out = f.op(t, "create", map[string]any{"path": bad, "type": "file"})
-		wantStatus(t, "create "+bad, code, 400, out)
+		wantStatus(t, "create "+bad, code, badStatus(bad), out)
 	}
 	if f.exists(".git/config-new") || f.exists("a") {
 		t.Fatal("a refused path left something behind")
@@ -191,9 +201,9 @@ func TestFsRename(t *testing.T) {
 	wantStatus(t, "missing source", code, 404, nil)
 	for _, bad := range badPaths {
 		code, out = f.op(t, "rename", map[string]any{"from": bad, "to": "fine.txt"})
-		wantStatus(t, "rename from "+bad, code, 400, out)
+		wantStatus(t, "rename from "+bad, code, badStatus(bad), out)
 		code, out = f.op(t, "rename", map[string]any{"from": "lib/renamed.ts", "to": bad})
-		wantStatus(t, "rename to "+bad, code, 400, out)
+		wantStatus(t, "rename to "+bad, code, badStatus(bad), out)
 	}
 	if !f.exists("lib/renamed.ts") || f.exists("fine.txt") {
 		t.Fatal("a refused rename changed files")
@@ -258,9 +268,9 @@ func TestFsCopy(t *testing.T) {
 	wantStatus(t, "a symlink as the source", code, 400, nil)
 	for _, bad := range badPaths {
 		code, out = f.op(t, "copy", map[string]any{"from": bad, "to": "fine.txt"})
-		wantStatus(t, "copy from "+bad, code, 400, out)
+		wantStatus(t, "copy from "+bad, code, badStatus(bad), out)
 		code, out = f.op(t, "copy", map[string]any{"from": "src/a.ts", "to": bad})
-		wantStatus(t, "copy to "+bad, code, 400, out)
+		wantStatus(t, "copy to "+bad, code, badStatus(bad), out)
 	}
 	if f.exists("fine.txt") {
 		t.Fatal("a refused copy left a file")
@@ -328,7 +338,7 @@ func TestFsDelete(t *testing.T) {
 	wantStatus(t, "already gone", code, 404, nil)
 	for _, bad := range badPaths {
 		code, out = f.op(t, "delete", map[string]any{"path": bad, "recursive": true})
-		wantStatus(t, "delete "+bad, code, 400, out)
+		wantStatus(t, "delete "+bad, code, badStatus(bad), out)
 	}
 	// The repository, the project root and the host's own folder survived all of that.
 	for _, keep := range []string{".git/HEAD", "index.html", "package.json"} {
@@ -358,7 +368,10 @@ func TestFsDeleteProtectsVibechat(t *testing.T) {
 	f.write(t, ".vibechat/preview.log", "log")
 	for _, p := range []string{".vibechat", ".vibechat/preview.log", ".git", ".git/HEAD"} {
 		code, out := f.op(t, "delete", map[string]any{"path": p, "recursive": true})
-		wantStatus(t, "delete "+p, code, 400, out)
+		wantStatus(t, "delete "+p, code, 403, out)
+		if msg, _ := out["error"].(string); !strings.Contains(msg, "protected") {
+			t.Errorf("delete %s: message %q", p, msg)
+		}
 	}
 	if !f.exists(".vibechat/preview.log") || !f.exists(".git/HEAD") {
 		t.Fatal("protected files removed")
@@ -406,7 +419,11 @@ func TestFsSymlinksCannotLeadOutOrIn(t *testing.T) {
 		{"copy", map[string]any{"from": "keep.txt", "to": "gitlink/keep.txt"}},
 	} {
 		code, out := f.op(t, c.op, c.body)
-		wantStatus(t, c.op+" "+mustJSON(c.body), code, 400, out)
+		want := 400
+		if strings.Contains(mustJSON(c.body), "gitlink") {
+			want = 403 // resolves into .git
+		}
+		wantStatus(t, c.op+" "+mustJSON(c.body), code, want, out)
 	}
 	if _, err := os.Stat(filepath.Join(outside, "secret.txt")); err != nil {
 		t.Fatal("a file outside the project was touched")
@@ -494,38 +511,140 @@ func TestFsOpsMergeWithAgentWork(t *testing.T) {
 	}
 }
 
-// .cursor/ is the owner's content (the agent's sandbox mounts it read-only, so only the Studio can change it): every
-// operation works there, unlike .git and .vibechat.
-func TestFsOpsWorkInsideCursorFolder(t *testing.T) {
+// .cursor/ stays visible and the Studio user can edit and save a file there (PUT /file); the structural operations
+// (create, rename, move, copy, delete) are refused inside it with 403, like .git and .vibechat. The agent's sandbox
+// mounts it read-only on its own.
+func TestFsOpsRefusedInsideProtectedFolders(t *testing.T) {
 	f := newFsEnv(t)
 	f.write(t, ".cursor/foo.json", `{"a":1}`)
 	f.write(t, ".cursor/rules/r.mdc", "rule")
-	// The agent's sandbox keeps the folder read-only; the host (the Studio's request) is not bound by that.
-	if err := os.Chmod(filepath.Join(f.root, ".cursor", "foo.json"), 0o444); err != nil {
+	f.write(t, ".vibechat/preview.log", "log")
+	f.write(t, "ok.txt", "ok")
+	for _, dir := range []string{".cursor", ".git", ".vibechat"} {
+		inside := dir + "/foo.json"
+		for _, c := range []struct {
+			what string
+			op   string
+			body map[string]any
+		}{
+			{"create file in " + dir, "create", map[string]any{"path": inside + ".new", "type": "file"}},
+			{"create the folder " + dir + "/sub", "create", map[string]any{"path": dir + "/sub", "type": "dir"}},
+			{"rename from " + dir, "rename", map[string]any{"from": inside, "to": "moved.json"}},
+			{"rename into " + dir, "rename", map[string]any{"from": "ok.txt", "to": inside + ".moved"}},
+			{"rename " + dir + " itself", "rename", map[string]any{"from": dir, "to": "other"}},
+			{"copy from " + dir, "copy", map[string]any{"from": inside, "to": "copy.json"}},
+			{"copy into " + dir, "copy", map[string]any{"from": "ok.txt", "to": dir + "/copy.txt"}},
+			{"delete in " + dir, "delete", map[string]any{"path": inside}},
+			{"delete " + dir + " itself", "delete", map[string]any{"path": dir, "recursive": true}},
+		} {
+			code, out := f.op(t, c.op, c.body)
+			wantStatus(t, c.what, code, http.StatusForbidden, out)
+			if msg, _ := out["error"].(string); !strings.Contains(msg, "protected") {
+				t.Errorf("%s: message %q", c.what, msg)
+			}
+		}
+	}
+	for _, rel := range []string{".cursor/foo.json", ".cursor/rules/r.mdc", ".vibechat/preview.log", ".git/HEAD", "ok.txt"} {
+		if !f.exists(rel) {
+			t.Fatalf("%s is gone", rel)
+		}
+	}
+	for _, rel := range []string{"moved.json", "other", "copy.json", ".cursor/foo.json.new", ".cursor/sub", ".cursor/copy.txt", ".cursor/foo.json.moved"} {
+		if f.exists(rel) {
+			t.Fatalf("a refused operation left %s", rel)
+		}
+	}
+	// The same through a symlink that resolves into .cursor.
+	if err := os.Symlink(".cursor", filepath.Join(f.root, "curlink")); err != nil {
 		t.Fatal(err)
 	}
-	code, out := f.op(t, "create", map[string]any{"path": ".cursor/new.json", "type": "file", "content": "{}"})
-	wantStatus(t, "create in .cursor", code, 200, out)
-	if code, out = call(t, f.e.host, "PUT", "/projects/"+f.id+"/file", map[string]any{"path": ".cursor/new.json", "content": `{"b":2}`}); code != 200 {
-		t.Fatalf("edit in .cursor: %d %v", code, out)
+	code, out := f.op(t, "create", map[string]any{"path": "curlink/x.json", "type": "file"})
+	wantStatus(t, "create through a link to .cursor", code, 403, out)
+	code, out = f.op(t, "delete", map[string]any{"path": "curlink/foo.json"})
+	wantStatus(t, "delete through a link to .cursor", code, 403, out)
+	if !f.exists(".cursor/foo.json") {
+		t.Fatal("a link let a delete through")
 	}
-	code, out = f.op(t, "copy", map[string]any{"from": ".cursor/new.json", "to": ".cursor/copy.json"})
-	wantStatus(t, "copy in .cursor", code, 200, out)
-	code, out = f.op(t, "rename", map[string]any{"from": ".cursor/copy.json", "to": ".cursor/moved/copy.json"})
-	wantStatus(t, "rename in .cursor", code, 200, out)
-	code, out = f.op(t, "delete", map[string]any{"path": ".cursor/foo.json"})
-	wantStatus(t, "delete .cursor/foo.json", code, 200, out)
-	if f.exists(".cursor/foo.json") {
-		t.Fatal(".cursor/foo.json is still there")
+	// Names that only look like them are ordinary.
+	code, out = f.op(t, "create", map[string]any{"path": ".cursorrules", "type": "file"})
+	wantStatus(t, "create .cursorrules", code, 200, out)
+}
+
+// Saving a file inside .cursor (PUT /file) stays allowed for the Studio user: rule refinements.
+func TestPutFileInsideCursorStillWorks(t *testing.T) {
+	f := newFsEnv(t)
+	f.write(t, ".cursor/rules/r.mdc", "rule")
+	for _, c := range []struct{ path, content string }{
+		{".cursor/rules/r.mdc", "rule v2"},
+		{".cursor/rules/new.mdc", "brand new"},
+	} {
+		code, out := call(t, f.e.host, "PUT", "/projects/"+f.id+"/file", map[string]any{"path": c.path, "content": c.content})
+		if code != 200 {
+			t.Fatalf("PUT %s: %d %v", c.path, code, out)
+		}
+		if got, ok := f.read(t, c.path); !ok || got != c.content {
+			t.Fatalf("%s holds %q", c.path, got)
+		}
 	}
-	code, out = f.op(t, "delete", map[string]any{"path": ".cursor/rules", "recursive": true})
-	wantStatus(t, "delete a folder in .cursor", code, 200, out)
-	if f.exists(".cursor/rules") || !f.exists(".cursor/moved/copy.json") {
-		t.Fatal("wrong files removed")
+}
+
+// A folder that contains a nested .cursor can be deleted or moved as a whole (the owner's rules go with their
+// parent); a nested .git or .vibechat is host internals and keeps the parent refused. A copy leaves nested protected
+// folders out and counts them.
+func TestFsParentWithNestedProtectedFolders(t *testing.T) {
+	f := newFsEnv(t)
+	f.write(t, "apps/web/.cursor/rules/r.mdc", "rule")
+	f.write(t, "apps/web/src/a.ts", "a")
+	f.write(t, "apps2/web/.cursor/rules/r.mdc", "rule")
+	f.write(t, "vendor/lib/.git/HEAD", "ref")
+	f.write(t, "vendor/lib/x.go", "x")
+	f.write(t, "tools/.VibeChat/log", "log")
+
+	// Copy: nested protected folders stay out and are counted.
+	code, out := f.op(t, "copy", map[string]any{"from": "apps/web", "to": "copied-web"})
+	wantStatus(t, "copy the parent", code, 200, out)
+	if f.exists("copied-web/.cursor") || !f.exists("copied-web/src/a.ts") {
+		t.Fatal("a copy took a nested .cursor along or lost files")
 	}
-	// Still refused next to it.
-	code, out = f.op(t, "delete", map[string]any{"path": ".vibechat/preview.log"})
-	wantStatus(t, "delete .vibechat", code, 400, out)
-	code, out = f.op(t, "create", map[string]any{"path": ".git/x", "type": "file"})
-	wantStatus(t, "create in .git", code, 400, out)
+	if n, _ := out["skipped"].(float64); n != 1 {
+		t.Fatalf("skipped %v, want 1", out["skipped"])
+	}
+	// Move: allowed with a nested .cursor, the folder travels with it.
+	code, out = f.op(t, "rename", map[string]any{"from": "apps2", "to": "moved/apps2"})
+	wantStatus(t, "move a parent with a nested .cursor", code, 200, out)
+	if !f.exists("moved/apps2/web/.cursor/rules/r.mdc") || f.exists("apps2") {
+		t.Fatal("the move did not carry the nested .cursor")
+	}
+	// Delete: allowed, the nested .cursor goes with its parent.
+	code, out = f.op(t, "delete", map[string]any{"path": "apps", "recursive": true})
+	wantStatus(t, "delete a parent with a nested .cursor", code, 200, out)
+	if f.exists("apps") {
+		t.Fatal("apps is still there")
+	}
+	// A nested .git or .vibechat keeps the parent in place.
+	for _, c := range []struct {
+		op   string
+		body map[string]any
+	}{
+		{"delete", map[string]any{"path": "vendor", "recursive": true}},
+		{"delete", map[string]any{"path": "vendor/lib", "recursive": true}},
+		{"rename", map[string]any{"from": "vendor", "to": "third"}},
+		{"delete", map[string]any{"path": "tools", "recursive": true}},
+		{"rename", map[string]any{"from": "tools", "to": "tools2"}},
+	} {
+		code, out = f.op(t, c.op, c.body)
+		wantStatus(t, c.op+" "+mustJSON(c.body), code, 403, out)
+		if msg, _ := out["error"].(string); !strings.Contains(msg, "protected") {
+			t.Errorf("message %q", msg)
+		}
+	}
+	if !f.exists("vendor/lib/.git/HEAD") || !f.exists("tools/.VibeChat/log") || f.exists("third") || f.exists("tools2") {
+		t.Fatal("a refused operation changed files")
+	}
+	// A copy of such a folder is fine: the nested one is left out.
+	code, out = f.op(t, "copy", map[string]any{"from": "vendor", "to": "vendor-copy"})
+	wantStatus(t, "copy a parent with a nested .git", code, 200, out)
+	if f.exists("vendor-copy/lib/.git") || !f.exists("vendor-copy/lib/x.go") {
+		t.Fatal("copy kept a nested .git or lost files")
+	}
 }

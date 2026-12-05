@@ -24,8 +24,8 @@ import (
 // The Studio editor's structural file operations (docs/adr/0008 in buildytech/studio, ADR 0008 here): create a file
 // or folder, rename or move, copy, delete. Every path is workspace-relative; the project root is the only place they
 // can reach. What is refused, always: an absolute path, "..", an empty or "." segment, a backslash or control
-// character, anything under .git or .vibechat (by its name and by where it resolves to, so a symlink cannot reach
-// them), anything that resolves outside the project through a symlink, the project root itself. A target is never
+// character, anything inside or equal to .git, .cursor or .vibechat (by its name and by where it resolves to, so a
+// symlink cannot reach them; answered 403), anything that resolves outside the project through a symlink, the project root itself. A target is never
 // overwritten. Symlinks are never moved or copied (the editor's tree does not show them either); deleting one removes
 // only the link. While an agent run is active in the project they answer 409 (a rename or delete under a worktree
 // would only come back as a merge conflict). Each change is committed as "Studio edits", so it can be undone from
@@ -42,8 +42,18 @@ var (
 	copyMaxBytes int64 = 256 << 20
 )
 
-// fsProtected are the names the editor never touches, at any depth (compared without case).
-var fsProtected = []string{".git", ".vibechat"}
+// fsProtected are the names the structural operations never touch (create, rename, move, copy, delete), at any depth
+// (compared without case): the repository, the owner's .cursor rules and hooks, and the host's own runtime files.
+// Editing a file inside .cursor with PUT /file stays allowed (that is files.go, not this list); reading is unchanged.
+var fsProtected = []string{".git", ".cursor", ".vibechat"}
+
+// fsNestedAllowed are protected names whose folder may sit inside a folder that is deleted or moved as a whole: the
+// owner's .cursor goes with its parent. A nested .git or .vibechat is host internals and keeps the parent refused.
+var fsNestedAllowed = []string{".cursor"}
+
+func protectedMessage(name string) string {
+	return fmt.Sprintf("The %s folder is protected and cannot be changed here", name)
+}
 
 type fsError struct {
 	status int
@@ -83,7 +93,7 @@ func cleanEntryPath(rel string) (string, *fsError) {
 		case part == "" || part == "." || len(part) > fsSegmentMax || strings.ContainsAny(part, `\`) || hasControl(part):
 			return "", fsErr(http.StatusBadRequest, "Invalid path")
 		case isProtectedName(part):
-			return "", fsErr(http.StatusBadRequest, "The %s folder belongs to the project's tooling and cannot be changed here", part)
+			return "", fsErr(http.StatusForbidden, "%s", protectedMessage(part))
 		}
 	}
 	return rel, nil
@@ -92,6 +102,38 @@ func cleanEntryPath(rel string) (string, *fsError) {
 func hasControl(s string) bool {
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// nestedProtected looks inside a folder that is about to be deleted or moved as a whole and refuses it when a
+// protected folder that may not travel (.git, .vibechat) sits inside at any depth. Symlinks are not followed.
+func nestedProtected(dir string) *fsError {
+	var found string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if p == dir || !isProtectedName(d.Name()) || nameIn(d.Name(), fsNestedAllowed) {
+			return nil
+		}
+		found = d.Name()
+		return fs.SkipAll
+	})
+	if err != nil {
+		return fsErr(http.StatusInternalServerError, "The file operation failed")
+	}
+	if found != "" {
+		return fsErr(http.StatusForbidden, "This folder contains a protected %s folder and cannot be changed here", found)
+	}
+	return nil
+}
+
+func nameIn(name string, list []string) bool {
+	for _, p := range list {
+		if strings.EqualFold(name, p) {
 			return true
 		}
 	}
@@ -143,7 +185,7 @@ func resolveEntry(root, clean string) (string, *fsError) {
 	}
 	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
 		if isProtectedName(part) {
-			return "", fsErr(http.StatusBadRequest, "The %s folder belongs to the project's tooling and cannot be changed here", part)
+			return "", fsErr(http.StatusForbidden, "%s", protectedMessage(part))
 		}
 	}
 	return abs, nil
@@ -356,6 +398,12 @@ func (h *Host) fsRename(w http.ResponseWriter, r *http.Request, prm Params) {
 		fsFail(w, e)
 		return
 	}
+	if info.IsDir() {
+		if e := nestedProtected(srcAbs); e != nil {
+			fsFail(w, e)
+			return
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(dstAbs), 0o755); err != nil {
 		fsFail(w, mapPathError(err))
 		return
@@ -446,7 +494,7 @@ func copyEntry(src, dst string, info fs.FileInfo, c *copyState) error {
 				return err
 			}
 			switch {
-			case ei.Mode()&os.ModeSymlink != 0, !ei.IsDir() && !ei.Mode().IsRegular(), ei.IsDir() && isProtectedName(ent.Name()):
+			case ei.Mode()&os.ModeSymlink != 0, !ei.IsDir() && !ei.Mode().IsRegular(), isProtectedName(ent.Name()):
 				c.skipped++
 				continue
 			}
@@ -497,6 +545,12 @@ func (h *Host) fsDelete(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	isDir := info.IsDir() // a symlink to a folder is a link here: Lstat does not follow it
+	if isDir {
+		if e := nestedProtected(abs); e != nil {
+			fsFail(w, e)
+			return
+		}
+	}
 	if isDir && !body.Recursive {
 		entries, err := os.ReadDir(abs)
 		if err != nil {
