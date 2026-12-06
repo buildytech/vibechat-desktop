@@ -80,3 +80,11 @@ wizard with `en` by default, and only the immediate rollback is in scope).
   `api_tokens` and `admin_users` and runs `site db:seed --force` with `SEED_DEMO=true`. Both dump what they replace
   first and restart the preview; refused while the agent works. Dumps live in `.vibechat/pg-backups/<id>` (0600,
   out of git), the newest 5. The SQLite preview-data reset stays off for a managed project.
+- **Phase 8b, Rust starter host side** (2026-12-07). `starterSupported` also accepts `fastyrusty-starter` (`buildy.template.json`)
+  with `crates/managed/src/lib.rs` on a cargo-runner project. A managed Rust project passes
+  `laravel-rust/database-postgres,fasty-admin/postgres` everywhere it runs: the preview (`cargo-dev` reads
+  `VIBECHAT_CARGO_FEATURES` and adds `--features` to `cargo build` and `cargo run`), the release build argv, and the
+  console commands (`siteBin` builds the debug `site` with the features first). Unmanaged and Go projects are unchanged,
+  so a default `cargo run -- dev` stays on SQLite with no `/api/v1`. The Rust add-on serves the read API and tokens only
+  (fastyrusty/starter d6c90d5): writes, revisions, media, the site graph and `/mcp` are still Go only, so Studio's
+  content editor, graph and agent connection are not usable on a Rust site yet.

@@ -76,7 +76,7 @@ func cargoDev(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := cargodev.Run(ctx, cargodev.Options{Dir: dir, Port: *port, Lock: lock, Out: stdout}); err != nil {
+	if err := cargodev.Run(ctx, cargodev.Options{Dir: dir, Port: *port, Lock: lock, Out: stdout, Features: os.Getenv(cargodev.EnvFeatures)}); err != nil {
 		fmt.Fprintln(stderr, "cargo-dev:", err)
 		return 1
 	}

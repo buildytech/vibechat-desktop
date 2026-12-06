@@ -405,3 +405,15 @@ func TestStateFingerprintIncludesCSSInputs(t *testing.T) {
 		t.Fatal("a style edit changed the Rust build fingerprint")
 	}
 }
+
+// A managed Rust starter builds and runs with its PostgreSQL features; without features the crate's defaults.
+func TestCargoArgsCarryFeatures(t *testing.T) {
+	plain := &loop{o: Options{}}
+	if got := strings.Join(plain.cargoArgs("run", "--quiet"), " "); got != "run --quiet" {
+		t.Fatalf("no features: %q", got)
+	}
+	l := &loop{o: Options{Features: " laravel-rust/database-postgres,fasty-admin/postgres "}}
+	if got := strings.Join(l.cargoArgs("build"), " "); got != "build --features laravel-rust/database-postgres,fasty-admin/postgres" {
+		t.Fatalf("features: %q", got)
+	}
+}

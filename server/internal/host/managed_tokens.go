@@ -51,13 +51,23 @@ func (h *Host) registerManagedTokens() {
 
 // siteBin is the project's site binary (the one the preview built), built when missing.
 func (h *Host) siteBin(ctx context.Context, p store.Project) (string, error) {
-	bin := filepath.Join(p.Path, filepath.FromSlash(managedBin))
-	if _, err := os.Stat(bin); err == nil {
-		return bin, nil
-	}
 	tpl, ok := h.template(p.TemplateID)
 	if !ok {
 		return "", errors.New("the project's template is not part of this build")
+	}
+	if rustManaged(tpl) {
+		// The Rust starter: the debug build with the PostgreSQL features, the one cargo-dev runs (an up-to-date build
+		// is a no-op; the first one after a switch compiles the driver).
+		var out bytes.Buffer
+		argv := []string{"cargo", "build", "--bin", "site", "--features", managedCargoFeatures}
+		if err := runProjectTool(ctx, p.Path, argv, toolSpec(tpl), func(string) {}, &out); err != nil {
+			return "", fmt.Errorf("cargo build: %v\n%s", err, lastLines(out.String(), 20))
+		}
+		return filepath.Join(p.Path, filepath.FromSlash(managedRustBin)), nil
+	}
+	bin := filepath.Join(p.Path, filepath.FromSlash(managedBin))
+	if _, err := os.Stat(bin); err == nil {
+		return bin, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		return "", err
@@ -94,7 +104,7 @@ func (h *Host) siteCommandEnv(ctx context.Context, p store.Project, env []string
 		return nil, err
 	}
 	spec := toolSpec(tpl)
-	spec.Env = append(spec.Env, managedEnv(dsn, h.managedRecord(p.ID).Locale)...)
+	spec.Env = append(spec.Env, managedToolEnv(tpl, dsn, h.managedRecord(p.ID).Locale)...)
 	// The preview starts with `dev --preset`; a console command gets the same preset (db:seed seeds that preset's demo).
 	if preset := godev.PresetFor(p.Path); preset != "" {
 		spec.Env = append(spec.Env, "APP_PRESET="+preset)

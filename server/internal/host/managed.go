@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
+	"github.com/buildytech/vibechat-desktop/server/internal/cargodev"
 	"github.com/buildytech/vibechat-desktop/server/internal/managed"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
@@ -40,13 +41,19 @@ type ManagedOptions struct {
 }
 
 const (
-	managedStarter    = "fastygo-laravel-starter"
-	managedAddon      = "internal/managed/managed.go"
-	managedSQLite     = "storage/app/database.sqlite"
-	managedBackupFile = "database.sqlite"
-	managedManifest   = "manifest.json"
-	managedBin        = previewReportDir + "/bin/site"
-	managedSmokeWait  = 5 * time.Minute
+	managedStarter = "fastygo-laravel-starter"
+	managedAddon   = "internal/managed/managed.go"
+	// The Rust starter (phase 8): its PostgreSQL driver is behind Cargo features, so a managed preview, build and
+	// console command pass managedCargoFeatures (a build without them cannot open the database URL).
+	managedRustStarter   = "fastyrusty-starter"
+	managedRustAddon     = "crates/managed/src/lib.rs"
+	managedCargoFeatures = "laravel-rust/database-postgres,fasty-admin/postgres"
+	managedRustBin       = "target/debug/site"
+	managedSQLite        = "storage/app/database.sqlite"
+	managedBackupFile    = "database.sqlite"
+	managedManifest      = "manifest.json"
+	managedBin           = previewReportDir + "/bin/site"
+	managedSmokeWait     = 5 * time.Minute
 )
 
 var (
@@ -142,22 +149,41 @@ func (h *Host) managedBusy(projectID string) bool {
 	return ok
 }
 
-// starterSupported checks the project's code: the Go Laravel starter (buildy.template.json) with the add-on.
+// rustManaged reports whether tpl runs the project with cargo (the Rust starter's managed mode needs Cargo features).
+func rustManaged(tpl templates.Profile) bool { return tpl.Runner == "cargo" }
+
+// starterSupported checks the project's code: the Go Laravel starter or the Rust starter (buildy.template.json) with
+// its managed-mode add-on.
 func starterSupported(p store.Project, tpl templates.Profile) error {
-	if tpl.ID != "go" || tpl.Runner != "go-templ" {
-		return errors.New("managed mode supports the Go Laravel starter (fastygo/laravel-starter) only")
+	name, addon, repo := managedStarter, managedAddon, "fastygo/laravel-starter"
+	switch {
+	case tpl.ID == "go" && tpl.Runner == "go-templ":
+	case rustManaged(tpl):
+		name, addon, repo = managedRustStarter, managedRustAddon, "fastyrusty/starter"
+	default:
+		return errors.New("managed mode supports the Laravel starters (fastygo/laravel-starter, fastyrusty/starter) only")
 	}
 	raw, err := os.ReadFile(filepath.Join(p.Path, "buildy.template.json"))
 	var m struct {
 		Name string `json:"name"`
 	}
-	if err != nil || json.Unmarshal(raw, &m) != nil || m.Name != managedStarter {
-		return errors.New("this project is not the Go Laravel starter (buildy.template.json name " + managedStarter + ")")
+	if err != nil || json.Unmarshal(raw, &m) != nil || m.Name != name {
+		return errors.New("this project is not the Laravel starter " + repo + " (buildy.template.json name " + name + ")")
 	}
-	if _, err := os.Stat(filepath.Join(p.Path, filepath.FromSlash(managedAddon))); err != nil {
-		return errors.New("the project's starter has no managed-mode add-on (" + managedAddon + "): update it from fastygo/laravel-starter")
+	if _, err := os.Stat(filepath.Join(p.Path, filepath.FromSlash(addon))); err != nil {
+		return errors.New("the project's starter has no managed-mode add-on (" + addon + "): update it from " + repo)
 	}
 	return nil
+}
+
+// managedToolEnv is managedEnv plus what the project's runner needs on its database: the Cargo features of the Rust
+// starter's PostgreSQL driver (cargo-dev passes them to cargo build and cargo run).
+func managedToolEnv(tpl templates.Profile, dsn, locale string) []string {
+	env := managedEnv(dsn, locale)
+	if rustManaged(tpl) {
+		env = append(env, cargodev.EnvFeatures+"="+managedCargoFeatures)
+	}
+	return env
 }
 
 type managedCheck struct {
@@ -546,7 +572,7 @@ func (h *Host) migrateManaged(ctx context.Context, p store.Project, tpl template
 		return err
 	}
 	spec := toolSpec(tpl)
-	spec.Env = append(spec.Env, managedEnv(dsn, "")...)
+	spec.Env = append(spec.Env, managedToolEnv(tpl, dsn, "")...)
 	mctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	if err := runProjectTool(mctx, p.Path, []string{bin, "migrate", "--force"}, spec, quiet, &out); err != nil {
@@ -565,7 +591,10 @@ func (h *Host) managedProfile(p store.Project, tpl templates.Profile) (templates
 		return tpl, errors.New("the project is managed but its database URL is missing on this server: roll back or switch again")
 	}
 	rec := h.managedRecord(p.ID)
-	tpl.Env = append(append([]string{}, tpl.Env...), managedEnv(dsn, rec.Locale)...)
+	tpl.Env = append(append([]string{}, tpl.Env...), managedToolEnv(tpl, dsn, rec.Locale)...)
+	if rustManaged(tpl) && len(tpl.Build) > 0 {
+		tpl.Build = append(append([]string{}, tpl.Build...), "--features", managedCargoFeatures)
+	}
 	return tpl, nil
 }
 

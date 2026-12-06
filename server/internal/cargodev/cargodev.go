@@ -43,6 +43,20 @@ type Options struct {
 	Out  io.Writer     // build and site output
 	// Cargo is the cargo program (default "cargo" on PATH).
 	Cargo string
+	// Features are passed to `cargo build` and `cargo run` as --features ("" = the crate's defaults). The host sets
+	// EnvFeatures for a managed Rust starter (its PostgreSQL driver is behind Cargo features).
+	Features string
+}
+
+// EnvFeatures is the environment variable the cargo-dev command reads Options.Features from.
+const EnvFeatures = "VIBECHAT_CARGO_FEATURES"
+
+// cargoArgs is args with --features when the loop has features.
+func (l *loop) cargoArgs(args ...string) []string {
+	if f := strings.TrimSpace(l.o.Features); f != "" {
+		args = append(args, "--features", f)
+	}
+	return args
 }
 
 // SiteEnv is what the site gets on top of the jail's environment: where to listen and the development conventions
@@ -200,7 +214,7 @@ func (l *loop) build(ctx context.Context, css, cargo, tolerateCSS bool) (string,
 	l.rec.Step("cargo build", 0)
 	fmt.Fprintf(io.MultiWriter(&out, l.o.Out), "$ %s build\n", l.o.Cargo)
 	l.rec.Line("$ " + l.o.Cargo + " build")
-	c := procgroup.CommandContext(ctx, l.o.Cargo, "build")
+	c := procgroup.CommandContext(ctx, l.o.Cargo, l.cargoArgs("build")...)
 	c.Dir = l.o.Dir
 	pr, pw := io.Pipe()
 	c.Stdout, c.Stderr = pw, pw
@@ -252,7 +266,7 @@ func (l *loop) start() error {
 	l.closeStatus()
 	l.rec.Step("Starting the site", l.rec.State().Compiled)
 	l.siteOut.Reset()
-	c := procgroup.Command(l.o.Cargo, "run", "--quiet")
+	c := procgroup.Command(l.o.Cargo, l.cargoArgs("run", "--quiet")...)
 	c.Dir, c.Stdout, c.Stderr = l.o.Dir, io.MultiWriter(l.o.Out, l.siteOut), io.MultiWriter(l.o.Out, l.siteOut)
 	c.Env = append(os.Environ(), SiteEnv(l.o.Port)...)
 	if err := c.Start(); err != nil {
