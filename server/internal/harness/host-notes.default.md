@@ -1,4 +1,4 @@
-<!-- VibeChat host notes: the host puts them in front of every message (Cursor SDK) or appends them to the system prompt (Pi).
+<!-- VibeChat host notes: the host puts them in front of every message.
 Placeholders the host fills at run time: {{toolchain}} the offline tools it found for this project, {{seed-data}} where the starter's
 demo data lives, {{network}} the project's network mode and how to install packages, kit components and fonts (Project
 settings, Network & tools). Blocks between {{#public-origin}} ... {{/public-origin}} and {{#dev-preview}} ... {{/dev-preview}} are kept only for

@@ -393,8 +393,7 @@ func (h *Host) runPrompt(ctx context.Context, p store.Project, s *store.Session,
 		s.AgentID = handle
 		_ = h.opts.Store.PutSession(*s)
 	}
-	// The harness (harness.go): the host notes, the system-level files and, for Pi, the rules as skills and the always
-	// rules in its system prompt, all from the one source the Studio's Harness section edits.
+	// The harness (harness.go): host notes and, for Pi, always-apply rules in front of the message, glob rules as skills.
 	prompt, err := h.prepareHarness(p, h.sessionDir(p, *s), ad.Runtime(), body.Text)
 	if err != nil {
 		h.opts.Log("harness: " + err.Error())

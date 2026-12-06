@@ -15,12 +15,12 @@ const (
 	KindRule   Kind = "rule"   // .cursor/rules/**/*.mdc
 	KindSkill  Kind = "skill"  // .cursor/skills/<name>/SKILL.md
 	KindBrief  Kind = "brief"  // .buildy/brief.json
-	KindNotes  Kind = "notes"  // .buildy/host-notes.md (system only): the host's notes
+	KindNotes  Kind = "notes"  // .buildy/host-notes.md: the host's notes (a project file, or the built-in default)
 	KindDoc    Kind = "doc"    // any other Markdown the harness keeps
 )
 
 const (
-	// NotesPath is the host notes file: system level only, a default the host renders until it is edited.
+	// NotesPath is the host notes file in the project. If it is missing, the host uses the built-in default.
 	NotesPath = ".buildy/host-notes.md"
 	// BriefPath is the product brief.
 	BriefPath = ".buildy/brief.json"
@@ -78,14 +78,6 @@ func KindOf(p string) Kind {
 	return k
 }
 
-// AllowedAt reports whether a file of kind may live at level: the host notes are system only.
-func AllowedAt(k Kind, l Level) bool {
-	if k == KindNotes {
-		return l == LevelSystem
-	}
-	return true
-}
-
 func isMarkdown(name string) bool {
 	ext := strings.ToLower(path.Ext(name))
 	return ext == ".md" || ext == ".markdown"
@@ -101,4 +93,4 @@ func hasControl(s string) bool {
 }
 
 // DefaultProjectFiles are the project files the harness lists when they exist (rules and skills are globbed by the host).
-var DefaultProjectFiles = []string{"AGENTS.md", "CLAUDE.md", BriefPath}
+var DefaultProjectFiles = []string{"AGENTS.md", "CLAUDE.md", BriefPath, NotesPath}

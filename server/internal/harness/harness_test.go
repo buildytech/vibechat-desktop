@@ -30,23 +30,6 @@ func TestCleanPath(t *testing.T) {
 			t.Errorf("%q accepted", p)
 		}
 	}
-	if AllowedAt(KindNotes, LevelRepo) || !AllowedAt(KindNotes, LevelSystem) || !AllowedAt(KindRule, LevelPrivate) {
-		t.Fatal("AllowedAt")
-	}
-}
-
-func TestLevels(t *testing.T) {
-	for _, s := range []string{"repo", "private", "system"} {
-		if _, ok := ParseLevel(s); !ok {
-			t.Errorf("%s not served", s)
-		}
-	}
-	if _, ok := ParseLevel("manual"); ok {
-		t.Error("manual is not implemented yet")
-	}
-	if !LevelRepo.InProject() || !LevelPrivate.InProject() || LevelSystem.InProject() {
-		t.Fatal("InProject")
-	}
 }
 
 func TestParseRule(t *testing.T) {
@@ -78,7 +61,7 @@ func TestParseRule(t *testing.T) {
 
 func TestRuleToSkill(t *testing.T) {
 	src := "---\ndescription: Svelte components\nglobs: src/**/*.svelte\nalwaysApply: false\n---\n# Svelte\nUse kit primitives.\n"
-	name, md, ok := RuleToSkill(".cursor/rules/ui/03-Svelte.mdc", LevelRepo, src)
+	name, md, ok := RuleToSkill(".cursor/rules/ui/03-Svelte.mdc", src)
 	if !ok || name != "rule-ui-03-svelte" {
 		t.Fatalf("%v %q", ok, name)
 	}
@@ -89,13 +72,10 @@ func TestRuleToSkill(t *testing.T) {
 	if !strings.Contains(body, "Use kit primitives.") || !strings.Contains(body, ".cursor/rules/ui/03-Svelte.mdc") {
 		t.Fatalf("body %q", body)
 	}
-	if n := RuleSkillName(".cursor/rules/x.mdc", LevelSystem); n != "host-rule-x" {
-		t.Fatal(n)
-	}
-	if _, _, ok := RuleToSkill(".cursor/rules/a.mdc", LevelRepo, "---\nalwaysApply: true\n---\nx"); ok {
+	if _, _, ok := RuleToSkill(".cursor/rules/a.mdc", "---\nalwaysApply: true\n---\nx"); ok {
 		t.Fatal("an always rule is not a skill")
 	}
-	if _, _, ok := RuleToSkill(".cursor/rules/a.mdc", LevelRepo, "plain"); ok {
+	if _, _, ok := RuleToSkill(".cursor/rules/a.mdc", "plain"); ok {
 		t.Fatal("a manual rule is not a skill")
 	}
 	long := RuleSkillDescription("a.mdc", Rule{Description: strings.Repeat("x ", 900), Globs: []string{"*"}})
@@ -108,18 +88,14 @@ func TestRuleToSkill(t *testing.T) {
 }
 
 var sample = []File{
-	{Path: "AGENTS.md", Level: LevelRepo, Content: "# Agents"},
-	{Path: "CLAUDE.md", Level: LevelPrivate, Content: "# Claude private"},
-	{Path: ".cursor/rules/00-core.mdc", Level: LevelRepo, Content: "---\ndescription: Core\nalwaysApply: true\n---\nCORE-RULE"},
-	{Path: ".cursor/rules/03-svelte.mdc", Level: LevelRepo, Content: "---\ndescription: Svelte\nglobs: src/**/*.svelte\n---\nSVELTE-RULE"},
-	{Path: ".cursor/rules/09-manual.mdc", Level: LevelRepo, Content: "MANUAL-RULE"},
-	{Path: ".cursor/skills/kit/SKILL.md", Level: LevelRepo, Content: "---\nname: kit\ndescription: Kit skill\n---\nKIT"},
-	{Path: ".buildy/brief.json", Level: LevelRepo, Content: "{}"},
-	{Path: ".buildy/host-notes.md", Level: LevelSystem, Content: "x"},
-	{Path: "HOST.md", Level: LevelSystem, Content: "SYSTEM-DOC"},
-	{Path: ".cursor/rules/sys-always.mdc", Level: LevelSystem, Content: "---\nalwaysApply: true\n---\nSYS-ALWAYS"},
-	{Path: ".cursor/rules/sys-forms.mdc", Level: LevelSystem, Content: "---\ndescription: Forms\nglobs: src/forms/**\n---\nSYS-FORMS"},
-	{Path: ".cursor/skills/sys/SKILL.md", Level: LevelSystem, Content: "---\nname: sys\ndescription: System skill\n---\nSYS-SKILL"},
+	{Path: "AGENTS.md", Content: "# Agents"},
+	{Path: "CLAUDE.md", Content: "# Claude private"},
+	{Path: ".cursor/rules/00-core.mdc", Content: "---\ndescription: Core\nalwaysApply: true\n---\nCORE-RULE"},
+	{Path: ".cursor/rules/03-svelte.mdc", Content: "---\ndescription: Svelte\nglobs: src/**/*.svelte\n---\nSVELTE-RULE"},
+	{Path: ".cursor/rules/09-manual.mdc", Content: "MANUAL-RULE"},
+	{Path: ".cursor/skills/kit/SKILL.md", Content: "---\nname: kit\ndescription: Kit skill\n---\nKIT"},
+	{Path: ".buildy/brief.json", Content: "{}"},
+	{Path: ".buildy/host-notes.md", Content: "x"},
 }
 
 func generated(pl Plan, p string) (string, bool) {
@@ -133,10 +109,10 @@ func generated(pl Plan, p string) (string, bool) {
 
 func TestBuildCursor(t *testing.T) {
 	pl := Build(RuntimeCursor, sample, "NOTES")
-	if pl.SystemAppend != "" || len(pl.SkillDirs) != 0 {
-		t.Fatalf("cursor got Pi fields: %+v", pl)
+	if len(pl.SkillDirs) != 0 {
+		t.Fatalf("cursor got Pi skill dirs: %+v", pl)
 	}
-	if !strings.HasPrefix(pl.Prefix, "NOTES\n\n") || !strings.Contains(pl.Prefix, "SYSTEM-DOC") || !strings.Contains(pl.Prefix, "SYS-ALWAYS") {
+	if !strings.HasPrefix(pl.Prefix, "NOTES\n\n") {
 		t.Fatalf("prefix %q", pl.Prefix)
 	}
 	for _, s := range []string{"CORE-RULE", "SVELTE-RULE", "# Agents", "Claude private", "KIT"} {
@@ -144,16 +120,9 @@ func TestBuildCursor(t *testing.T) {
 			t.Errorf("Cursor reads %q itself, it must not be in the prefix", s)
 		}
 	}
-	if !strings.Contains(pl.Prefix, GenDir+"/system/.cursor/rules/sys-forms.mdc: Forms. Applies to files matching: src/forms/**") ||
-		!strings.Contains(pl.Prefix, GenDir+"/system/.cursor/skills/sys/SKILL.md: skill sys. System skill") {
-		t.Fatalf("listing missing: %q", pl.Prefix)
-	}
-	if _, ok := generated(pl, GenDir+"/system/.cursor/rules/sys-forms.mdc"); !ok {
-		t.Fatal("system glob rule not written for Cursor")
-	}
 	want := map[string]string{
-		"repo:.cursor/rules/00-core.mdc": UseNative, "repo:.cursor/rules/03-svelte.mdc": UseNative, "private:CLAUDE.md": UseNative,
-		"system:HOST.md": UsePrompt, "system:.buildy/host-notes.md": UsePrompt, "repo:.buildy/brief.json": UseFile,
+		".cursor/rules/00-core.mdc": UseNative, ".cursor/rules/03-svelte.mdc": UseNative, "CLAUDE.md": UseNative,
+		"AGENTS.md": UseNative, ".buildy/host-notes.md": UsePrompt, ".buildy/brief.json": UseFile,
 	}
 	for k, m := range want {
 		if pl.Uses[k].Mode != m {
@@ -164,17 +133,14 @@ func TestBuildCursor(t *testing.T) {
 
 func TestBuildPi(t *testing.T) {
 	pl := Build(RuntimePi, sample, "NOTES")
-	if pl.Prefix != "" {
-		t.Fatalf("Pi prefix %q: notes go to the system prompt", pl.Prefix)
-	}
-	for _, s := range []string{"NOTES", "CORE-RULE", "SYSTEM-DOC", "SYS-ALWAYS"} {
-		if !strings.Contains(pl.SystemAppend, s) {
-			t.Errorf("system prompt misses %q", s)
+	for _, s := range []string{"NOTES", "CORE-RULE"} {
+		if !strings.Contains(pl.Prefix, s) {
+			t.Errorf("prefix misses %q", s)
 		}
 	}
-	for _, s := range []string{"SVELTE-RULE", "MANUAL-RULE", "# Agents", "SYS-FORMS", "KIT", "Claude private"} {
-		if strings.Contains(pl.SystemAppend, s) {
-			t.Errorf("system prompt has %q", s)
+	for _, s := range []string{"SVELTE-RULE", "MANUAL-RULE", "# Agents", "KIT", "Claude private"} {
+		if strings.Contains(pl.Prefix, s) {
+			t.Errorf("prefix has %q", s)
 		}
 	}
 	if strings.Join(pl.SkillDirs, ",") != ".cursor/skills,"+GenDir+"/pi-skills" {
@@ -184,41 +150,35 @@ func TestBuildPi(t *testing.T) {
 	if !ok || !strings.Contains(md, "SVELTE-RULE") || !strings.Contains(md, "src/**/*.svelte") {
 		t.Fatalf("glob rule skill: %q", md)
 	}
-	if _, ok := generated(pl, GenDir+"/pi-skills/host-rule-sys-forms/SKILL.md"); !ok {
-		t.Fatal("system glob rule skill missing")
-	}
-	if _, ok := generated(pl, GenDir+"/pi-skills/sys/SKILL.md"); !ok {
-		t.Fatal("system skill missing")
-	}
 	want := map[string]Use{
-		"repo:.cursor/rules/00-core.mdc":   {Mode: UseSystem},
-		"repo:.cursor/rules/03-svelte.mdc": {Mode: UseSkill, Skill: "rule-03-svelte"},
-		"repo:.cursor/rules/09-manual.mdc": {Mode: UseNone},
-		"repo:.cursor/skills/kit/SKILL.md": {Mode: UseSkill, Skill: "kit"},
-		"repo:AGENTS.md":                   {Mode: UseNative},
-		"private:CLAUDE.md":                {Mode: UseNone},
-		"system:.buildy/host-notes.md":     {Mode: UseSystem},
+		".cursor/rules/00-core.mdc":   {Mode: UsePrompt},
+		".cursor/rules/03-svelte.mdc": {Mode: UseSkill, Skill: "rule-03-svelte"},
+		".cursor/rules/09-manual.mdc": {Mode: UseNone},
+		".cursor/skills/kit/SKILL.md": {Mode: UseSkill, Skill: "kit"},
+		"AGENTS.md":                   {Mode: UseNative},
+		"CLAUDE.md":                   {Mode: UseNone},
+		".buildy/host-notes.md":       {Mode: UsePrompt},
 	}
 	for k, w := range want {
 		if got := pl.Uses[k]; got.Mode != w.Mode || (w.Skill != "" && got.Skill != w.Skill) {
 			t.Errorf("%s: %+v, want %+v", k, got, w)
 		}
 	}
-	if pl.Uses["private:CLAUDE.md"].Note != "skipped: AGENTS.md present" {
-		t.Fatalf("CLAUDE.md note: %+v", pl.Uses["private:CLAUDE.md"])
+	if pl.Uses["CLAUDE.md"].Note != "skipped: AGENTS.md present" {
+		t.Fatalf("CLAUDE.md note: %+v", pl.Uses["CLAUDE.md"])
 	}
 	names := map[string]bool{}
 	for _, s := range pl.Skills {
 		names[s.Name] = true
 	}
-	for _, n := range []string{"rule-03-svelte", "host-rule-sys-forms", "sys", "kit"} {
+	for _, n := range []string{"rule-03-svelte", "kit"} {
 		if !names[n] {
 			t.Errorf("skill %s not listed", n)
 		}
 	}
 	// Without AGENTS.md Pi reads CLAUDE.md itself.
-	only := Build(RuntimePi, []File{{Path: "CLAUDE.md", Level: LevelRepo, Content: "C"}}, "")
-	if only.Uses["repo:CLAUDE.md"].Mode != UseNative || only.SystemAppend != "" || len(only.SkillDirs) != 0 {
+	only := Build(RuntimePi, []File{{Path: "CLAUDE.md", Content: "C"}}, "")
+	if only.Uses["CLAUDE.md"].Mode != UseNative || only.Prefix != "" || len(only.SkillDirs) != 0 {
 		t.Fatalf("%+v", only)
 	}
 }
@@ -257,64 +217,5 @@ func TestNotes(t *testing.T) {
 	edited := RenderNotes("MY NOTES {{toolchain}}", NotesKind{}, NotesVars{Toolchain: "TOOLS", Network: "NET"})
 	if edited != "MY NOTES TOOLS" || strings.Contains(edited, "NET") {
 		t.Fatalf("must not inject the network note: %q", edited)
-	}
-}
-
-func TestIgnoreBlock(t *testing.T) {
-	base := "node_modules\n.env\n"
-	one := IgnoreBlock(base, []string{"CLAUDE.md"})
-	if !strings.HasPrefix(one, base+"\n"+ignoreBegin+"\n/CLAUDE.md\n"+ignoreEnd+"\n") {
-		t.Fatalf("%q", one)
-	}
-	two := IgnoreBlock(one, []string{".buildy/notes/me.md", "CLAUDE.md"})
-	if strings.Count(two, ignoreBegin) != 1 || !strings.Contains(two, "/.buildy/notes/me.md\n/CLAUDE.md\n") {
-		t.Fatalf("%q", two)
-	}
-	if got := IgnoreBlock(two, nil); got != base {
-		t.Fatalf("%q", got)
-	}
-	if IgnoreBlock("", nil) != "" {
-		t.Fatal("empty")
-	}
-}
-
-func TestStore(t *testing.T) {
-	s := NewStore(t.TempDir())
-	if err := s.WriteSystem("p1", ".cursor/rules/x.mdc", "X"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.WriteSystem("p1", "../escape.md", "X"); err == nil {
-		t.Fatal("escape accepted")
-	}
-	if err := s.WriteSystem("../p", "A.md", "X"); err == nil {
-		t.Fatal("bad id accepted")
-	}
-	got, err := s.ReadSystem("p1", ".cursor/rules/x.mdc")
-	if err != nil || got != "X" {
-		t.Fatal(got, err)
-	}
-	files, _ := s.SystemFiles("p1")
-	if len(files) != 1 || files[0].Level != LevelSystem {
-		t.Fatalf("%+v", files)
-	}
-	if err := s.SetPrivate("p1", "CLAUDE.md", true); err != nil {
-		t.Fatal(err)
-	}
-	m, _ := s.Meta("p1")
-	if !m.IsPrivate("CLAUDE.md") {
-		t.Fatal("private not kept")
-	}
-	_ = s.SetPrivate("p1", "CLAUDE.md", false)
-	if m, _ := s.Meta("p1"); m.IsPrivate("CLAUDE.md") {
-		t.Fatal("private not cleared")
-	}
-	if err := s.DeleteSystem("p1", ".cursor/rules/x.mdc"); err != nil {
-		t.Fatal(err)
-	}
-	if files, _ := s.SystemFiles("p2"); len(files) != 0 {
-		t.Fatal("other project")
-	}
-	if _, err := NewStore("").SystemFiles("p1"); err != ErrNoStore {
-		t.Fatal(err)
 	}
 }

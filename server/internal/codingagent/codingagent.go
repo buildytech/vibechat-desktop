@@ -137,9 +137,6 @@ type CredentialSpec struct {
 type Prompt struct {
 	Text   string
 	Images []Image
-	// SystemAppend is text the host adds to the runtime's own system prompt (the harness: host notes, always rules,
-	// system-level instructions). A runtime that cannot take it gets it inside Text instead (the host decides).
-	SystemAppend string
 	// SkillPaths are absolute folders of skills (SKILL.md) the runtime loads by their description; a runtime that reads
 	// the project's skills itself ignores them.
 	SkillPaths []string

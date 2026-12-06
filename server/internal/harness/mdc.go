@@ -179,14 +179,10 @@ func SkillName(s string) string {
 }
 
 // RuleSkillName is the name of the Pi skill made from the rule at rulePath (.cursor/rules/a/b.mdc -> rule-a-b).
-func RuleSkillName(rulePath string, level Level) string {
+func RuleSkillName(rulePath string) string {
 	rel := strings.TrimPrefix(rulePath, ".cursor/rules/")
 	rel = strings.TrimSuffix(rel, path.Ext(rel))
-	prefix := "rule-"
-	if level == LevelSystem {
-		prefix = "host-rule-"
-	}
-	return SkillName(prefix + rel)
+	return SkillName("rule-" + rel)
 }
 
 const maxDescription = 1024
@@ -214,16 +210,16 @@ func RuleSkillDescription(rulePath string, r Rule) string {
 
 // RuleToSkill turns a glob or description rule into a SKILL.md (Agent Skills format) with the rule's body; ok is false
 // for an always rule (it goes into the instructions instead) and a manual one (nothing applies it on its own).
-func RuleToSkill(rulePath string, level Level, src string) (name, skillMD string, ok bool) {
+func RuleToSkill(rulePath string, src string) (name, skillMD string, ok bool) {
 	r, body := ParseRule(src)
 	if m := r.Mode(); m != "globs" && m != "description" {
 		return "", "", false
 	}
-	name = RuleSkillName(rulePath, level)
+	name = RuleSkillName(rulePath)
 	desc, _ := json.Marshal(RuleSkillDescription(rulePath, r))
 	var b strings.Builder
 	b.WriteString("---\nname: " + name + "\ndescription: " + string(desc) + "\n---\n")
-	b.WriteString("<!-- Made by VibeChat from " + rulePath + " (" + string(level) + "); edit the rule in Harness, not this file. -->\n\n")
+	b.WriteString("<!-- Made by VibeChat from " + rulePath + "; this file is generated before each run, edit the rule, not this copy. -->\n\n")
 	b.WriteString(strings.TrimLeft(body, "\n"))
 	if !strings.HasSuffix(b.String(), "\n") {
 		b.WriteString("\n")

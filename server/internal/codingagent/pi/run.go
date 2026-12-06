@@ -22,10 +22,10 @@ import (
 // carry, and an extension could open another provider. Pi talks only to the generated "vibechat" provider.
 //
 // The harness (host/harness.go) is passed explicitly: --skill for each folder the host chose (the project's
-// .cursor/skills and the rules it turned into skills), --append-system-prompt for the host notes and the always rules
-// (a file in the run's read-only folder). Checked against Pi 1.7.0 (pi.lock.json): --no-skills disables discovery
-// only, explicit --skill paths still load; --append-system-prompt takes text or an existing file and is repeatable.
-func args(entry, agentDir, sessionDir, handle, model string, skills []string, appendFile string) []string {
+// .cursor/skills and the rules it turned into skills). Host notes and always-apply rules go in front of the message,
+// not as a system prompt. Checked against Pi 1.7.0 (pi.lock.json): --no-skills disables discovery only, explicit
+// --skill paths still load.
+func args(entry, agentDir, sessionDir, handle, model string, skills []string) []string {
 	a := []string{entry, "--mode", "rpc",
 		"--agent-dir", agentDir, "--session-dir", sessionDir, "--session-id", handle,
 		"--provider", ProviderID, "--model", model, "--thinking", "off",
@@ -33,9 +33,6 @@ func args(entry, agentDir, sessionDir, handle, model string, skills []string, ap
 		"--no-approve", "--offline"}
 	for _, s := range skills {
 		a = append(a, "--skill", s)
-	}
-	if appendFile != "" {
-		a = append(a, "--append-system-prompt", appendFile)
 	}
 	return a
 }
@@ -217,16 +214,8 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	tc := agenttools.Current()
 	rustRO, rustEnv := tc.Read, tc.Env
 
-	// The harness's system prompt addition sits in the read-only folder of the run, next to the relay.
-	appendFile := ""
-	if strings.TrimSpace(p.SystemAppend) != "" {
-		appendFile = filepath.Join(binDir, "system-append.md")
-		if err := os.WriteFile(appendFile, []byte(p.SystemAppend), 0o444); err != nil {
-			return err
-		}
-	}
 	in := a.o.Install
-	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID, skillPaths(r.s.cwd, p.SkillPaths), appendFile)...)
+	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID, skillPaths(r.s.cwd, p.SkillPaths))...)
 	full, env, _, err := isolate.Command(argv, isolate.Spec{
 		Dir: r.s.cwd, Writable: append(append([]string{agentDir, sessionDir}, gitRW...), tc.Write...), RequireJail: true, NoNet: !r.s.net,
 		ReadOnly: append(append([]string{in.Dir, filepath.Dir(in.Node), binDir}, gitRO...), rustRO...),

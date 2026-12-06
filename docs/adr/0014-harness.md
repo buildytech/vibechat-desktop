@@ -1,6 +1,6 @@
 # ADR 0014 — The project harness: one source of agent instructions, three levels, mapped per runtime
 
-Status: accepted (2026-12-06)
+Status: superseded (2026-12-06) by [ADR 0016](0016-harness-mapping-without-the-section.md)
 
 ## Context
 

@@ -41,9 +41,8 @@ const (
 	previewReportBuildMax = 128 << 10
 )
 
-// The notes in front of the prompt (the preview, the offline toolchain, the seed data, no network) are the host notes
-// file of the harness now: harness/host-notes.default.md is the default, the Studio's Harness section edits it per
-// project (harness.go, ADR 0014).
+// The notes in front of the prompt (the preview, the offline toolchain, the seed data, the network note) are the host
+// notes file: .buildy/host-notes.md in the project, or harness/host-notes.default.md if it is missing (harness.go, ADR 0016).
 
 // hasDevPreview reports a project whose template has a dev server the host can show (and so a build to report).
 func (h *Host) hasDevPreview(p store.Project) bool {

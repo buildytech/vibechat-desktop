@@ -305,7 +305,6 @@ func (h *Host) deleteProject(w http.ResponseWriter, r *http.Request, prm Params)
 		WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_ = h.harness.RemoveProject(p.ID) // the system-level harness files of this project
 	// Only folders the app created under ProjectsDir are removed.
 	if rel, err := filepath.Rel(h.opts.ProjectsDir, p.Path); err == nil && !strings.HasPrefix(rel, "..") && rel != "." {
 		_ = os.RemoveAll(p.Path)

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
-	"github.com/buildytech/vibechat-desktop/server/internal/harness"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
@@ -42,9 +41,6 @@ type Options struct {
 	ProjectsDir       string
 	// WorktreesDir holds per-session git worktrees (outside the project folder); "" turns worktrees off.
 	WorktreesDir string
-	// HarnessDir keeps the host side of every project's harness (system-level files, which files are private; ADR
-	// 0014); "" turns the system and private levels off.
-	HarnessDir string
 	// Preview runs dev servers; nil turns the preview off.
 	Preview Preview
 	// LookPath finds tools (exec.LookPath unless a test sets it).
@@ -98,8 +94,6 @@ type Host struct {
 	progress map[string]*setupProgress // what an open ZIP import is doing, by project id
 	// fsMu has one lock per project for the editor's file operations (fsops.go).
 	fsMu sync.Map
-	// harness is the host side of the projects' harness (harness.go).
-	harness *harness.Store
 }
 
 // New builds the host and registers the routes this build implements.
@@ -110,7 +104,7 @@ func New(opts Options) *Host {
 	if opts.Log == nil {
 		opts.Log = func(string) {}
 	}
-	h := &Host{opts: opts, router: NewRouter(opts.Seam), bus: NewBus(), runs: map[string]*activeRun{}, setup: map[string]*projectSetup{}, progress: map[string]*setupProgress{}, harness: harness.NewStore(opts.HarnessDir)}
+	h := &Host{opts: opts, router: NewRouter(opts.Seam), bus: NewBus(), runs: map[string]*activeRun{}, setup: map[string]*projectSetup{}, progress: map[string]*setupProgress{}}
 	h.router.Handle("GET /host/capabilities", h.capabilities)
 	h.router.Handle("GET /host/hello", h.hello)
 	h.router.Handle("POST /auth/ticket", h.ticket)
@@ -123,7 +117,6 @@ func New(opts Options) *Host {
 	h.registerAgentSettings()
 	h.registerProjects()
 	h.registerFiles()
-	h.registerHarness()
 	h.registerAgent()
 	h.registerPreview()
 	h.registerPreviewData()

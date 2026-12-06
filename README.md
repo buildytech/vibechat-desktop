@@ -95,7 +95,7 @@ on Linux. `vibechat --version` prints the version. Releases are built by CI from
   `.cursor/hooks.json`: fail-closed `preToolUse` / `beforeReadFile` hooks that run the server binary (`vibechat-server --hook`) and
   deny file tools outside the workspace, MCP, network commands, and writes to agent config. A project that carries
   its own `.cursor/{hooks,sandbox,cli,permissions,mcp}.json` or `.claude/settings*.json` is refused before a run.
-- The agent's instructions are the project's harness (ADR 0014): AGENTS.md, rules, skills and the host notes, at repo, private or system level, edited in the Studio's Harness section and mapped by the host onto the runtime of the chat before every run.
+- The agent's instructions are the project's harness (ADR 0016): AGENTS.md, rules, skills and `.buildy/host-notes.md` (or the built-in default), mapped by the host onto the runtime of the chat before every run. Always-apply rules and host notes go in front of the message; glob rules become Pi skills.
 - The agent's network is fully closed. Dependencies are installed by the host (`bun install`) outside the sandbox:
   when a project is created, when a chat's worktree is made, and after a run that changed `package.json`/`bun.lock`.
 - Models: `auto`, Composer 2.5 (and fast), `grok-4.7` (context 256k/500k, effort, fast), Claude Opus 5. Runs stream
@@ -390,7 +390,8 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0008](docs/adr/0008-editor-file-operations.md): the Studio editor's file operations (create, rename or move, copy, delete): confinement, the agent-run guard, "Studio edits" commits.
 - [ADR 0011](docs/adr/0011-agent-toolchain.md): the agent's offline toolchain (cargo, go, make, rg, Tailwind) in its sandbox, and the CSS step before the preview build.
 - [ADR 0012](docs/adr/0012-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
-- [ADR 0014](docs/adr/0014-harness.md): the project harness (Studio Harness section): agent instruction files at three levels (repo, private, system), the host notes as an editable file, one source mapped onto the Cursor SDK and Pi (rules as Pi skills, always rules in its system prompt).
+- [ADR 0014](docs/adr/0014-harness.md): the project Harness section (superseded by [0016](docs/adr/0016-harness-mapping-without-the-section.md)).
+- [ADR 0016](docs/adr/0016-harness-mapping-without-the-section.md): the project's agent instructions without a Harness section: host notes as `.buildy/host-notes.md` in the project tree, Pi mapping (always-apply rules in front of the message, glob rules as skills, `--no-skills` with explicit `--skill`), AGENTS.md over CLAUDE.md, no system prompt from the host.
 - [ADR 0015](docs/adr/0015-network-and-tools.md): Network & tools, a project setting: the agent shell's network (closed by default, allowlist, open) through the Cursor SDK's per-workspace sandbox.json and Pi's jail, and host-side install tools (`ui8kit add`, `bun add` of allowlisted packages, @fontsource fonts) the agent asks for with `sh .vibechat/install.sh`.
 - [Pilot SLO targets](docs/slo.md).
 

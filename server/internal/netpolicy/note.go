@@ -18,7 +18,7 @@ type NoteFacts struct {
 }
 
 // Note is the "Network & tools" part of the agent's host note for every template: the shell's network now and how to
-// install dependencies. It is the one place of this text; the Harness section (editable host notes) can take it over
+// install dependencies. It is the one place of this text; the project's .buildy/host-notes.md can take it over
 // by replacing this function's output, the facts stay the host's.
 func Note(p Policy, f NoteFacts) string {
 	var b strings.Builder

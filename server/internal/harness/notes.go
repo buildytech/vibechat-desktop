@@ -62,7 +62,7 @@ func RenderNotes(text string, k NotesKind, v NotesVars) string {
 
 // HasNetworkPlaceholder is whether the notes file has the {{network}} placeholder the host fills
 // with the project's Network & tools note. An edited file without it gets no network note (the host
-// does not inject it); the Studio warns in the Harness section.
+// does not inject it).
 func HasNetworkPlaceholder(text string) bool {
 	return strings.Contains(text, "{{network}}")
 }

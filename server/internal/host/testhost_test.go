@@ -34,7 +34,7 @@ type fakeAgent struct {
 	cancelled   []string
 	// prompts are the texts the agent got; peeked holds what a "peek" run read from the work folder.
 	prompts []string
-	// full are the whole prompts (the harness's system prompt addition and skill folders included).
+	// full are the whole prompts (prefix, skill folders included).
 	full   []codingagent.Prompt
 	peeked map[string]string
 	// gates hold the runs of prompts that start with "hold-": the run lasts until the test closes gate(text) or the
@@ -234,7 +234,7 @@ func newEnvAgents(t *testing.T, s Seam, worktrees bool, def string, extra []codi
 		t.Fatal(err)
 	}
 	o := Options{Seam: s, Version: "test", Store: st, Agents: reg, Templates: []templates.Profile{miniTemplate},
-		ProjectsDir: filepath.Join(dir, "projects"), HarnessDir: filepath.Join(dir, "harness")}
+		ProjectsDir: filepath.Join(dir, "projects")}
 	if worktrees {
 		o.WorktreesDir = filepath.Join(dir, "worktrees")
 	}
