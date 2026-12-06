@@ -80,6 +80,7 @@ func (h *Host) registerManaged() {
 	h.router.Handle("POST /projects/:id/managed/rollback", h.rollbackManaged)
 	h.registerManagedTokens()
 	h.registerManagedContent()
+	h.registerManagedData()
 	if h.opts.Managed != nil {
 		go h.recoverManaged()
 	}

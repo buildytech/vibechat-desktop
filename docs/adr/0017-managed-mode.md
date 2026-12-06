@@ -70,3 +70,13 @@ wizard with `en` by default, and only the immediate rollback is in scope).
   routes, record types, entries and terms, with parent, type, menu, category, tag and internal-link edges. The host
   relays it as `GET /projects/:id/managed/graph`; the Studio token now carries `graph:read`, and a token issued before
   is reissued once when the graph answers 403. Sites on a starter from before phase 5 answer 404 there.
+- **Phase 7, data** (2026-12-07). `GET|POST /projects/:id/managed/backups`, `POST .../backups/import`,
+  `GET .../backups/:backup/file`, `POST .../backups/:backup/restore`, `POST /projects/:id/managed/reset`. A dump is a
+  gzip tar (manifest, one CSV per table by `COPY` with the project's own role in one snapshot, the site's images from
+  `storage/app/media`), not `pg_dump`: no client binary to match the cluster's version, no superuser, and the schema
+  is the starter's migrations anyway. `sessions` are never dumped; `migrations` are listed, never restored. Restore
+  empties every table but `migrations` and copies back parents first in one transaction (a table or column the target
+  lacks refuses it before anything changes), then moves serial sequences. Reset empties all but `migrations`,
+  `api_tokens` and `admin_users` and runs `site db:seed --force` with `SEED_DEMO=true`. Both dump what they replace
+  first and restart the preview; refused while the agent works. Dumps live in `.vibechat/pg-backups/<id>` (0600,
+  out of git), the newest 5. The SQLite preview-data reset stays off for a managed project.

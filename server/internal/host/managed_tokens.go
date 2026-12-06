@@ -71,6 +71,12 @@ func (h *Host) siteBin(ctx context.Context, p store.Project) (string, error) {
 // siteCommand runs one console command of a managed site on its database and answers the JSON line it printed.
 // The output is never logged (a token-create prints a secret).
 func (h *Host) siteCommand(ctx context.Context, p store.Project, args ...string) ([]byte, error) {
+	return h.siteCommandEnv(ctx, p, nil, true, args...)
+}
+
+// siteCommandEnv is siteCommand with more environment (it wins over the managed values) and, when wantJSON is off,
+// any successful output (answered as is; still never logged).
+func (h *Host) siteCommandEnv(ctx context.Context, p store.Project, env []string, wantJSON bool, args ...string) ([]byte, error) {
 	if h.managed.siteCmd != nil {
 		return h.managed.siteCmd(ctx, p, args...)
 	}
@@ -87,11 +93,14 @@ func (h *Host) siteCommand(ctx context.Context, p store.Project, args ...string)
 		return nil, err
 	}
 	spec := toolSpec(tpl)
-	spec.Env = append(spec.Env, managedEnv(dsn, h.managedRecord(p.ID).Locale)...)
-	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	spec.Env = append(append(spec.Env, managedEnv(dsn, h.managedRecord(p.ID).Locale)...), env...)
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	var out bytes.Buffer
 	runErr := runProjectTool(cctx, p.Path, append([]string{bin}, args...), spec, func(string) {}, &out)
+	if !wantJSON && runErr == nil {
+		return out.Bytes(), nil
+	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); strings.HasPrefix(l, "{") && json.Valid([]byte(l)) {
