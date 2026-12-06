@@ -241,6 +241,10 @@ var (
 
 // presetFor is the preset the site starts with: APP_PRESET in the project's .env (what the owner or the agent chose)
 // wins over the Makefile's `PRESET ?= x` default, which is only the starter's fallback ("" = the site's own default).
+// PresetFor is presetFor for the host's own runs of the site binary (console commands such as db:seed), which do
+// not go through `dev --preset`.
+func PresetFor(dir string) string { return presetFor(dir) }
+
 func presetFor(dir string) string {
 	if raw, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
 		if m := envPresetRe.FindAllSubmatch(raw, -1); len(m) > 0 {

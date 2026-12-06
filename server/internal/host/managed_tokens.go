@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/buildytech/vibechat-desktop/server/internal/godev"
 	"github.com/buildytech/vibechat-desktop/server/internal/managed"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 )
@@ -93,7 +94,12 @@ func (h *Host) siteCommandEnv(ctx context.Context, p store.Project, env []string
 		return nil, err
 	}
 	spec := toolSpec(tpl)
-	spec.Env = append(append(spec.Env, managedEnv(dsn, h.managedRecord(p.ID).Locale)...), env...)
+	spec.Env = append(spec.Env, managedEnv(dsn, h.managedRecord(p.ID).Locale)...)
+	// The preview starts with `dev --preset`; a console command gets the same preset (db:seed seeds that preset's demo).
+	if preset := godev.PresetFor(p.Path); preset != "" {
+		spec.Env = append(spec.Env, "APP_PRESET="+preset)
+	}
+	spec.Env = append(spec.Env, env...)
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	var out bytes.Buffer
