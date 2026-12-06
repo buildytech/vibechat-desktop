@@ -52,8 +52,6 @@ const (
 var (
 	managedLocaleRe = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 	managedBackupRe = regexp.MustCompile(`^managed-\d{8}-\d{6}-\d{3}$`)
-	// A URL with a password (userinfo) is redacted on top of redact().
-	urlUserinfoRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s@/]+@`)
 )
 
 // managedState is the host's in-memory side: the running switches and the cluster check cache.
@@ -80,7 +78,7 @@ func (h *Host) registerManaged() {
 }
 
 func redactManaged(s string) string {
-	return redact(urlUserinfoRe.ReplaceAllString(s, "${1}:[redacted]@"))
+	return redact(s)
 }
 
 func (h *Host) adminURL() (string, error) {

@@ -528,3 +528,10 @@ func TestRedactManagedHidesURLPasswords(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestRedactHidesURLPasswordsInPreviewErrors(t *testing.T) {
+	got := redact(`failed to connect to postgres://p_abc:short-pw@127.0.0.1:5432/p_abc: refused`)
+	if strings.Contains(got, "short-pw") {
+		t.Fatalf("%q", got)
+	}
+}
