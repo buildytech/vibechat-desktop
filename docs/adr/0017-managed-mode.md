@@ -48,3 +48,21 @@ wizard with `en` by default, and only the immediate rollback is in scope).
 - Phase 1 is read-only from outside: content is still edited in the project (admin, seeds, the agent). Host-side
   content tools, write APIs and the Rust starter's add-on are later phases.
 - The cluster is the operator's: the server provisions inside it but never installs, opens or tunes it.
+
+## Later phases (2026-12-06)
+
+- **Phase 2, API tokens.** The site issues `bty_` tokens (SHA-256 at rest, scopes, expiry); the Studio's Project
+  settings > Managed mode > Connect agent lists, issues and revokes them through `/projects/:id/managed/tokens` and
+  shows the public origin (`https://<id>.<public suffix>`, ADR 0018) when the server has one.
+- **Phases 3 and 4, writes and MCP.** The starter serves REST writes, media uploads, revisions and a stateless MCP
+  endpoint (`POST /mcp`). The policy for the Regular license is last write wins across MCP, REST, the Studio editor
+  and the site admin; every save from any source bumps the entry's version and keeps a revision. A strict mode
+  (409 on a stale `If-Match`/`version`) exists behind `BUILDY_STRICT_VERSIONS=1`, reserved for Extended, off by
+  default.
+- **Phase 6, the content editor** (studio ADR 0011). The host relays `/projects/:id/managed/{entries, terms,
+  media, entries/:entry/revisions}` to the running site with its own token ("BuildY Studio editor", kept in
+  `<data>/secrets/managed/<id>.studio-token`, 0600, reissued once on 401) and marks each save
+  `X-Buildy-Source: studio` or `agent`. Images are proxied by name (`media/:file`, raster only). The built-in agent
+  never gets network: the Studio writes the article to `.vibechat/content/<entry>.md` in the agent session's
+  worktree (`drafts/:sid/:entry`, excluded from git), prompts the coding agent, reads the file back and shows the
+  difference as suggestions to accept or reject; with "Allow editing" on they are applied and saved as `agent`.

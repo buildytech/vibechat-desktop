@@ -125,17 +125,41 @@ func (h *Host) managedProjectOn(w http.ResponseWriter, prm Params) (store.Projec
 	return p, true
 }
 
-// connectInfo is what an outside agent needs besides its token: the site origin and the API paths.
+// publicSuffixer is a Preview with a public gateway name (ADR 0018): <id>.<suffix> over HTTPS, where /mcp and /api/v1
+// reach the site without the preview's session.
+type publicSuffixer interface{ PublicSuffix() string }
+
+// connectInfo is what an outside agent needs besides its token: the site origin and the API paths. With a public
+// preview suffix the origin is https://<id>.<suffix> (reachable from anywhere while the preview runs); otherwise the
+// preview's tunnel origin (loopback: an agent on the computer that holds the tunnel).
 func (h *Host) connectInfo(p store.Project) map[string]any {
 	out := map[string]any{"apiPath": "/api/v1", "openapiPath": "/api/v1/openapi.json", "mcpPath": "/mcp"}
-	if h.opts.Preview != nil {
-		if st := h.opts.Preview.Status(p.ID); st.URL != "" {
-			origin := strings.TrimRight(st.URL, "/")
-			out["origin"] = origin
-			out["api"] = origin + "/api/v1"
-			out["openapi"] = origin + "/api/v1/openapi.json"
-			out["mcp"] = origin + "/mcp"
+	if h.opts.Preview == nil {
+		return out
+	}
+	origin, public := "", false
+	if ps, ok := h.opts.Preview.(publicSuffixer); ok {
+		if suffix := strings.Trim(ps.PublicSuffix(), "."); suffix != "" {
+			origin, public = "https://"+strings.ToLower(p.ID)+"."+suffix, true
 		}
+	}
+	if st := h.opts.Preview.Status(p.ID); st.URL != "" {
+		tunnel := strings.TrimRight(st.URL, "/")
+		if origin == "" {
+			origin = tunnel
+		} else {
+			out["tunnelOrigin"] = tunnel
+		}
+		out["running"] = true
+	} else {
+		out["running"] = false
+	}
+	if origin != "" {
+		out["origin"] = origin
+		out["public"] = public
+		out["api"] = origin + "/api/v1"
+		out["openapi"] = origin + "/api/v1/openapi.json"
+		out["mcp"] = origin + "/mcp"
 	}
 	return out
 }

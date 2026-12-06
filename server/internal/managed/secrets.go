@@ -77,9 +77,55 @@ func (s Secrets) Get(projectID string) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// Forget removes a project's URL.
+// Forget removes a project's URL (and its Studio token: the site it was issued by is gone).
 func (s Secrets) Forget(projectID string) error {
 	f, err := s.file(projectID)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return s.ForgetStudioToken(projectID)
+}
+
+// The Studio's own site token (managed mode, phase 6): the content editor reads and writes the site through the
+// host with it. One 0600 file per project beside the URL; issued by the host with the site's managed:token-create.
+func (s Secrets) studioFile(projectID string) (string, error) {
+	if _, err := Name(projectID); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.Dir, projectID+".studio-token"), nil
+}
+
+// StudioToken answers the project's Studio token ("" when there is none).
+func (s Secrets) StudioToken(projectID string) (string, error) {
+	f, err := s.studioFile(projectID)
+	if err != nil {
+		return "", err
+	}
+	raw, err := privfile.Read(f)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+// PutStudioToken stores the project's Studio token.
+func (s Secrets) PutStudioToken(projectID, token string) error {
+	f, err := s.studioFile(projectID)
+	if err != nil {
+		return err
+	}
+	return privfile.Write(f, []byte(token+"\n"))
+}
+
+// ForgetStudioToken removes the project's Studio token.
+func (s Secrets) ForgetStudioToken(projectID string) error {
+	f, err := s.studioFile(projectID)
 	if err != nil {
 		return err
 	}

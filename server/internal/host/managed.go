@@ -68,6 +68,10 @@ type managedState struct {
 	smokeWait time.Duration
 	// siteCmd replaces the site's console commands (tests).
 	siteCmd func(ctx context.Context, p store.Project, args ...string) ([]byte, error)
+	// tokenMu serializes issuing the Studio's site token (managed_content.go); siteClient answers the site's API
+	// (tests replace it).
+	tokenMu    sync.Mutex
+	siteClient *http.Client
 }
 
 func (h *Host) registerManaged() {
@@ -75,6 +79,7 @@ func (h *Host) registerManaged() {
 	h.router.Handle("POST /projects/:id/managed/switch", h.switchManaged)
 	h.router.Handle("POST /projects/:id/managed/rollback", h.rollbackManaged)
 	h.registerManagedTokens()
+	h.registerManagedContent()
 	if h.opts.Managed != nil {
 		go h.recoverManaged()
 	}
