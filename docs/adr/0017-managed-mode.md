@@ -66,3 +66,7 @@ wizard with `en` by default, and only the immediate rollback is in scope).
   never gets network: the Studio writes the article to `.vibechat/content/<entry>.md` in the agent session's
   worktree (`drafts/:sid/:entry`, excluded from git), prompts the coding agent, reads the file back and shows the
   difference as suggestions to accept or reject; with "Allow editing" on they are applied and saved as `agent`.
+- **Phase 5, the site graph** (studio ADR 0012, 2026-12-07). The site answers `GET /api/v1/graph` (`graph:read`):
+  routes, record types, entries and terms, with parent, type, menu, category, tag and internal-link edges. The host
+  relays it as `GET /projects/:id/managed/graph`; the Studio token now carries `graph:read`, and a token issued before
+  is reissued once when the graph answers 403. Sites on a starter from before phase 5 answer 404 there.

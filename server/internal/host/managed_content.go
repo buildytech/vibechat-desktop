@@ -41,8 +41,9 @@ const (
 	draftMax        = 2 << 20
 )
 
-// studioScopes are what the editor needs: entries and their media and revisions, terms and comments to show them.
-var studioScopes = []string{"entries:write", "terms:read", "media:write", "revisions:read", "comments:read", "settings:read"}
+// studioScopes are what the editor needs: entries and their media and revisions, terms and comments to show them, and
+// the site graph.
+var studioScopes = []string{"entries:write", "terms:read", "media:write", "revisions:read", "comments:read", "settings:read", "graph:read"}
 
 var (
 	entryIDRe   = regexp.MustCompile(`^[0-9A-Za-z]{1,40}$`)
@@ -60,6 +61,7 @@ func (h *Host) registerManagedContent() {
 	h.router.Handle("DELETE /projects/:id/managed/entries/:entry", h.contentProxy("DELETE", "/entries/:entry"))
 	h.router.Handle("GET /projects/:id/managed/entries/:entry/revisions", h.contentProxy("GET", "/revisions?entry_id=:entry"))
 	h.router.Handle("GET /projects/:id/managed/terms", h.contentProxy("GET", "/terms"))
+	h.router.Handle("GET /projects/:id/managed/graph", h.contentProxy("GET", "/graph"))
 	h.router.Handle("GET /projects/:id/managed/media", h.contentProxy("GET", "/media"))
 	h.router.Handle("POST /projects/:id/managed/media", h.contentProxy("POST", "/media"))
 	h.router.Handle("GET /projects/:id/managed/media/:file", h.contentMedia)
@@ -133,7 +135,7 @@ type siteResponse struct {
 }
 
 // siteCall calls the site's API (path below /api/v1, or /media/...) with the Studio token; a 401 reissues the token
-// once and retries.
+// once and retries, and so does a 403 on the graph (a token issued before the Studio asked for graph:read).
 func (h *Host) siteCall(ctx context.Context, p store.Project, method, path string, body []byte, contentType, source string) (siteResponse, error) {
 	base, hostName, err := h.siteTarget(p)
 	if err != nil {
@@ -174,7 +176,9 @@ func (h *Host) siteCall(ctx context.Context, p store.Project, method, path strin
 		if len(raw) > siteBodyMax {
 			return siteResponse{}, errors.New("the site's answer is too large")
 		}
-		if res.StatusCode == http.StatusUnauthorized && attempt == 0 && strings.HasPrefix(path, "/api/") {
+		stale := res.StatusCode == http.StatusUnauthorized ||
+			(res.StatusCode == http.StatusForbidden && strings.HasPrefix(path, "/api/v1/graph"))
+		if stale && attempt == 0 && strings.HasPrefix(path, "/api/") {
 			continue
 		}
 		return siteResponse{status: res.StatusCode, header: res.Header, body: raw}, nil

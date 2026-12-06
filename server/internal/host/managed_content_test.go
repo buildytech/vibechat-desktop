@@ -38,7 +38,8 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 	m.host.managed.migrate = func(ctx context.Context, _ store.Project, _ templates.Profile, dsn string) error {
 		return pgExec(ctx, dsn, append(starterPG, `INSERT INTO migrations (migration, batch) VALUES ('2026_12_07_100001_managed_create_api_tokens', 1)`)...)
 	}
-	secrets := []string{"bty_aaaaaaaaaa_0123456789abcdefghijklmnopqrstuvwxyz0123", "bty_bbbbbbbbbb_0123456789abcdefghijklmnopqrstuvwxyz0123"}
+	secrets := []string{"bty_aaaaaaaaaa_0123456789abcdefghijklmnopqrstuvwxyz0123", "bty_bbbbbbbbbb_0123456789abcdefghijklmnopqrstuvwxyz0123",
+		"bty_cccccccccc_0123456789abcdefghijklmnopqrstuvwxyz0123"}
 	var mu sync.Mutex
 	issued := 0
 	var createArgs []string
@@ -68,6 +69,11 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 			return siteAnswer(200, "image/png", "\x89PNG"), nil
 		case r.URL.Path == "/media/01abcdefghij.webp":
 			return siteAnswer(200, "image/svg+xml", "<svg/>"), nil
+		case r.URL.Path == "/api/v1/graph" && auth == "Bearer "+secrets[1]:
+			// A token from before the Studio asked for graph:read.
+			return siteAnswer(403, "application/json", `{"code":"forbidden","message":"missing scope graph:read"}`), nil
+		case r.URL.Path == "/api/v1/graph":
+			return siteAnswer(200, "application/json", `{"nodes":[{"id":"route:/","type":"route"}],"edges":[]}`), nil
 		case n == 3 && auth == "Bearer "+secrets[0]:
 			// The site no longer knows the first token: the host issues another and retries.
 			return siteAnswer(401, "application/json", `{"code":"unauthorized","message":"bad token"}`), nil
@@ -128,6 +134,11 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 	}
 	if code, _ := call(t, m.host, "GET", base+"/entries/01ENTRY/revisions", nil); code != 200 || seen[len(seen)-1].URL.RawQuery != "entry_id=01ENTRY" {
 		t.Fatalf("revisions: %d %v", code, seen[len(seen)-1].URL)
+	}
+
+	// The graph: a 403 for an older token without graph:read reissues it once.
+	if code, out := call(t, m.host, "GET", base+"/graph", nil); code != 200 || len(out["nodes"].([]any)) != 1 || issued != 3 {
+		t.Fatalf("graph: %d %v (issued %d)", code, out, issued)
 	}
 
 	// Images: only the site's own raster files.
