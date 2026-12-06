@@ -406,9 +406,33 @@ func Verify(ctx context.Context, src, dsn string, m Manifest) ([]Mismatch, error
 			return nil, err
 		}
 	}
+	// Every migration the SQLite database ran must have run on PostgreSQL too; PostgreSQL may have more (the
+	// managed add-on's own tables, which exist only on a managed project's database).
 	if slices.ContainsFunc(m.Tables, func(t TableCount) bool { return t.Name == MigrationsTable }) {
-		if err := check(MigrationsTable, m.Migrations); err != nil {
+		rows, err := db.QueryContext(ctx, `SELECT migration FROM "migrations"`)
+		if err != nil {
 			return nil, err
+		}
+		var names []string
+		for rows.Next() {
+			var n string
+			if rows.Scan(&n) == nil {
+				names = append(names, n)
+			}
+		}
+		rows.Close()
+		var missing int64
+		for _, n := range names {
+			var ok bool
+			if err := conn.QueryRow(ctx, `SELECT exists(SELECT 1 FROM "migrations" WHERE migration = $1)`, n).Scan(&ok); err != nil {
+				return nil, fmt.Errorf("check migrations on PostgreSQL: %s", scrub(err.Error(), dsn))
+			}
+			if !ok {
+				missing++
+			}
+		}
+		if missing > 0 {
+			bad = append(bad, Mismatch{Table: MigrationsTable + " (ran on SQLite, missing on PostgreSQL)", Want: 0, Got: missing})
 		}
 	}
 	for _, t := range m.Copied() {

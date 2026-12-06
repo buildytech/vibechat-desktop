@@ -1,0 +1,234 @@
+package host
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/managed"
+	"github.com/buildytech/vibechat-desktop/server/internal/store"
+)
+
+// Managed mode, phase 2: the site's API tokens. They live in the site's own database (the starter's api_tokens,
+// SHA-256 hashes only); the host never stores a secret. Studio's "Connect agent" panel lists, issues and revokes
+// them through these routes; the host runs the site's own console commands (managed:token-create|list|revoke) in the
+// tools jail with the project's database URL in the environment only. A new token's secret goes back to Studio once
+// (Cache-Control: no-store) and is never logged.
+
+var (
+	tokenNameRe = regexp.MustCompile(`^[\p{L}\p{N} ._:@-]{1,100}$`)
+	tokenIDRe   = regexp.MustCompile(`^[0-9A-Za-z]{10,40}$`)
+)
+
+// siteToken is a token record as the site lists it (no secret, no hash).
+type siteToken struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Prefix     string   `json:"prefix"`
+	Scopes     []string `json:"scopes"`
+	ExpiresAt  string   `json:"expires_at"`
+	RevokedAt  string   `json:"revoked_at,omitempty"`
+	LastUsedAt string   `json:"last_used_at,omitempty"`
+	CreatedAt  string   `json:"created_at"`
+}
+
+func (h *Host) registerManagedTokens() {
+	h.router.Handle("GET /projects/:id/managed/tokens", h.listManagedTokens)
+	h.router.Handle("POST /projects/:id/managed/tokens", h.createManagedToken)
+	h.router.Handle("DELETE /projects/:id/managed/tokens/:token", h.revokeManagedToken)
+}
+
+// siteBin is the project's site binary (the one the preview built), built when missing.
+func (h *Host) siteBin(ctx context.Context, p store.Project) (string, error) {
+	bin := filepath.Join(p.Path, filepath.FromSlash(managedBin))
+	if _, err := os.Stat(bin); err == nil {
+		return bin, nil
+	}
+	tpl, ok := h.template(p.TemplateID)
+	if !ok {
+		return "", errors.New("the project's template is not part of this build")
+	}
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	if err := runProjectTool(ctx, p.Path, []string{"go", "build", "-o", managedBin, "."}, toolSpec(tpl), func(string) {}, &out); err != nil {
+		return "", fmt.Errorf("go build: %v\n%s", err, lastLines(out.String(), 20))
+	}
+	return bin, nil
+}
+
+// siteCommand runs one console command of a managed site on its database and answers the JSON line it printed.
+// The output is never logged (a token-create prints a secret).
+func (h *Host) siteCommand(ctx context.Context, p store.Project, args ...string) ([]byte, error) {
+	if h.managed.siteCmd != nil {
+		return h.managed.siteCmd(ctx, p, args...)
+	}
+	tpl, ok := h.template(p.TemplateID)
+	if !ok {
+		return nil, errors.New("the project's template is not part of this build")
+	}
+	dsn, err := h.opts.Managed.Secrets.Get(p.ID)
+	if err != nil || dsn == "" {
+		return nil, errors.New("the project is managed but its database URL is missing on this server")
+	}
+	bin, err := h.siteBin(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	spec := toolSpec(tpl)
+	spec.Env = append(spec.Env, managedEnv(dsn, h.managedRecord(p.ID).Locale)...)
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var out bytes.Buffer
+	runErr := runProjectTool(cctx, p.Path, append([]string{bin}, args...), spec, func(string) {}, &out)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); strings.HasPrefix(l, "{") && json.Valid([]byte(l)) {
+			if runErr == nil {
+				return []byte(l), nil
+			}
+			break
+		}
+	}
+	if runErr != nil {
+		// The output of a failed command can only be an error message (no secret is printed before success).
+		return nil, fmt.Errorf("site %s: %s", args[0], redactManaged(lastLines(out.String(), 5)))
+	}
+	return nil, fmt.Errorf("site %s printed no JSON", args[0])
+}
+
+// managedProjectOn answers the project when it is managed (else a 409 or 501 is written).
+func (h *Host) managedProjectOn(w http.ResponseWriter, prm Params) (store.Project, bool) {
+	p, ok := h.project(w, prm["id"])
+	if !ok {
+		return p, false
+	}
+	if h.opts.Managed == nil {
+		WriteError(w, http.StatusNotImplemented, "Managed mode needs vibechat-server with a PostgreSQL cluster")
+		return p, false
+	}
+	if !h.managedOn(p.ID) || h.managedBusy(p.ID) {
+		WriteError(w, http.StatusConflict, "The project is not managed")
+		return p, false
+	}
+	return p, true
+}
+
+// connectInfo is what an outside agent needs besides its token: the site origin and the API paths.
+func (h *Host) connectInfo(p store.Project) map[string]any {
+	out := map[string]any{"apiPath": "/api/v1", "openapiPath": "/api/v1/openapi.json", "mcpPath": "/mcp"}
+	if h.opts.Preview != nil {
+		if st := h.opts.Preview.Status(p.ID); st.URL != "" {
+			origin := strings.TrimRight(st.URL, "/")
+			out["origin"] = origin
+			out["api"] = origin + "/api/v1"
+			out["openapi"] = origin + "/api/v1/openapi.json"
+			out["mcp"] = origin + "/mcp"
+		}
+	}
+	return out
+}
+
+func (h *Host) listManagedTokens(w http.ResponseWriter, r *http.Request, prm Params) {
+	p, ok := h.managedProjectOn(w, prm)
+	if !ok {
+		return
+	}
+	raw, err := h.siteCommand(r.Context(), p, "managed:token-list")
+	if err != nil {
+		WriteError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	var ans struct {
+		Data []siteToken `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &ans); err != nil {
+		WriteError(w, http.StatusBadGateway, "the site answered an invalid token list")
+		return
+	}
+	if ans.Data == nil {
+		ans.Data = []siteToken{}
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"data": ans.Data, "scopes": managed.Scopes, "connect": h.connectInfo(p)})
+}
+
+func (h *Host) createManagedToken(w http.ResponseWriter, r *http.Request, prm Params) {
+	p, ok := h.managedProjectOn(w, prm)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name   string   `json:"name"`
+		Scopes []string `json:"scopes"`
+		Days   int      `json:"days"`
+	}
+	if err := readJSON(r, 8<<10, &body); err != nil {
+		WriteError(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if !tokenNameRe.MatchString(body.Name) {
+		WriteError(w, http.StatusBadRequest, "The name must be 1 to 100 letters, digits, spaces or . _ : @ -")
+		return
+	}
+	if len(body.Scopes) == 0 {
+		WriteError(w, http.StatusBadRequest, "Choose at least one scope")
+		return
+	}
+	for _, s := range body.Scopes {
+		if !slices.Contains(managed.Scopes, s) {
+			WriteError(w, http.StatusBadRequest, "Unknown scope "+strconv.Quote(s))
+			return
+		}
+	}
+	if body.Days == 0 {
+		body.Days = managed.DefaultTokenDays
+	}
+	if body.Days < 1 || body.Days > managed.MaxTokenDays {
+		WriteError(w, http.StatusBadRequest, fmt.Sprintf("The expiry is 1 to %d days", managed.MaxTokenDays))
+		return
+	}
+	raw, err := h.siteCommand(r.Context(), p, "managed:token-create", "--name", body.Name, "--scopes", strings.Join(body.Scopes, ","), "--days", strconv.Itoa(body.Days))
+	if err != nil {
+		WriteError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	var ans struct {
+		Token  string    `json:"token"`
+		Record siteToken `json:"record"`
+	}
+	if err := json.Unmarshal(raw, &ans); err != nil || ans.Token == "" {
+		WriteError(w, http.StatusBadGateway, "the site answered an invalid token")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, http.StatusCreated, map[string]any{"token": ans.Token, "record": ans.Record, "connect": h.connectInfo(p)})
+}
+
+func (h *Host) revokeManagedToken(w http.ResponseWriter, r *http.Request, prm Params) {
+	p, ok := h.managedProjectOn(w, prm)
+	if !ok {
+		return
+	}
+	id := prm["token"]
+	if !tokenIDRe.MatchString(id) {
+		WriteError(w, http.StatusBadRequest, "Invalid token id")
+		return
+	}
+	if _, err := h.siteCommand(r.Context(), p, "managed:token-revoke", id); err != nil {
+		WriteError(w, http.StatusNotFound, "No active token with that id")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -66,12 +66,15 @@ type managedState struct {
 	hook      func(projectID, step string) error
 	migrate   func(ctx context.Context, p store.Project, tpl templates.Profile, dsn string) error
 	smokeWait time.Duration
+	// siteCmd replaces the site's console commands (tests).
+	siteCmd func(ctx context.Context, p store.Project, args ...string) ([]byte, error)
 }
 
 func (h *Host) registerManaged() {
 	h.router.Handle("GET /projects/:id/managed", h.getManaged)
 	h.router.Handle("POST /projects/:id/managed/switch", h.switchManaged)
 	h.router.Handle("POST /projects/:id/managed/rollback", h.rollbackManaged)
+	h.registerManagedTokens()
 	if h.opts.Managed != nil {
 		go h.recoverManaged()
 	}
@@ -532,15 +535,9 @@ func managedEnv(dsn, locale string) []string {
 func (h *Host) migrateManaged(ctx context.Context, p store.Project, tpl templates.Profile, dsn string) error {
 	var out bytes.Buffer
 	quiet := func(string) {}
-	bin := filepath.Join(p.Path, filepath.FromSlash(managedBin))
-	if _, err := os.Stat(bin); err != nil {
-		if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-			return err
-		}
-		if err := runProjectTool(ctx, p.Path, []string{"go", "build", "-o", managedBin, "."}, toolSpec(tpl), quiet, &out); err != nil {
-			return fmt.Errorf("go build: %v\n%s", err, lastLines(out.String(), 20))
-		}
-		out.Reset()
+	bin, err := h.siteBin(ctx, p)
+	if err != nil {
+		return err
 	}
 	spec := toolSpec(tpl)
 	spec.Env = append(spec.Env, managedEnv(dsn, "")...)
