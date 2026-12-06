@@ -7,8 +7,8 @@
 //     and `cargo test` are warm across sessions instead of compiling every crate in each new worktree;
 //   - the C headers (/usr/include: the SDK sandbox does not open them by itself, and build scripts of bundled C code,
 //     ring or SQLite, need them);
-//   - make and rg: system packages (the .deb recommends them, the setup wizard and `ensure-rust` install them); for the
-//     Cursor agent the bridge's own rg as well (CURSOR_RIPGREP_PATH);
+//   - make and rg: system packages (the .deb depends on make and recommends ripgrep; the setup wizard and
+//     `ensure-rust` install them); for the Cursor agent the bridge's own rg as well (CURSOR_RIPGREP_PATH);
 //   - the standalone Tailwind CLI, pinned and SHA-256 checked (TailwindVersion), downloaded into the tools cache when
 //     a project with a CSS step (scripts/css.sh) installs, and passed as TAILWIND / TAILWIND_VERSION, which the
 //     starters' scripts/css.sh read before they would download one;

@@ -180,13 +180,14 @@ in a Debian 13 Incus VM and in an Incus container inside it (`scripts/ci-server-
 - Package: `bash scripts/package-server.sh` → `dist/vibechat-server-linux-amd64.deb` (`/usr/lib/vibechat-server`,
   system user `vibechat`, `vibechat-server.service`, `vibechat-update.timer`, `vibechat-update-now.path`). The timer
   runs `vibechat-server update` daily, and Settings → Server → Update now starts the same job: the newest GitHub
-  release, if newer, checked against its `SHA256SUMS`, then `dpkg -i` (integrity, not origin: release signing comes
-  later). The on-demand path: the service user writes `/var/lib/vibechat/update-request`; the path unit starts the
-  existing root `vibechat-update.service`. A package upgrade enables the path unit on older servers. If
-  `/opt/vibechat/rust` was already installed, postinstall runs `ensure-rust` to refresh the pin.
+  release, if newer, checked against its `SHA256SUMS`, then `apt-get install` so Depends such as `make` are pulled
+  (integrity, not origin: release signing comes later). The on-demand path: the service user writes
+  `/var/lib/vibechat/update-request`; the path unit starts the existing root `vibechat-update.service`. A package
+  upgrade enables the path unit on older servers. If `/opt/vibechat/rust` was already installed, postinstall runs
+  `ensure-rust` to refresh the pin.
 
 ```bash
-sudo dpkg -i vibechat-server-linux-amd64.deb
+sudo apt-get install -y ./vibechat-server-linux-amd64.deb
 sudo -u vibechat vibechat-server token new     # copy the token (shown once)
 sudo -u vibechat vibechat-server set-key       # or later in Settings
 sudo systemctl start vibechat-server

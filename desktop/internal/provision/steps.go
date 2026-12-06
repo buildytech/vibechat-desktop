@@ -319,7 +319,7 @@ want="$(` + sumsLine + ` | awk '{print $1}')"
 [ -n "$want" ] || { echo "SHA256SUMS does not list vibechat-server-linux-amd64.deb" >&2; exit 1; }
 [ "$(cat "$STATE/server.sha256" 2>/dev/null)" = "$want" ] || exit 3
 incus exec "$C" -- dpkg-query -W -f '${Status}' vibechat-server 2>/dev/null </dev/null | grep -q 'install ok installed' || exit 3
-for c in curl bwrap; do incus exec "$C" -- sh -c "command -v $c" >/dev/null 2>&1 </dev/null || exit 3; done
+for c in curl bwrap make; do incus exec "$C" -- sh -c "command -v $c" >/dev/null 2>&1 </dev/null || exit 3; done
 [ "$(incus exec "$C" -- /var/lib/vibechat/.bun/bin/bun --version 2>/dev/null </dev/null)" = "$BUN_VERSION" ] || exit 3
 [ "$(incus exec "$C" -- readlink /var/lib/vibechat/.bun/bin/node 2>/dev/null </dev/null)" = bun ] || exit 3
 [ "$(incus exec "$C" -- env GOTOOLCHAIN=local "$GO_DIR/go/bin/go" env GOVERSION 2>/dev/null </dev/null)" = "go$GO_VERSION" ] || exit 3

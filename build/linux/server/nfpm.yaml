@@ -38,14 +38,16 @@ depends:
   - adduser
   - ca-certificates
   - git
+  # The agent's offline shell (ADR 0011): `make check` / `make verify` of the starters.
+  # Official updates use apt-get, so this Depends is pulled.
+  - make
 recommends:
   - bubblewrap
-  # Cargo projects (ADR 0005): the linker and C build scripts (bundled SQLite). An update by dpkg -i does not pull
+  # Cargo projects (ADR 0005): the linker and C build scripts (bundled SQLite). An update does not pull
   # these in: `sudo vibechat-server ensure-rust` does.
   - gcc
   - libc6-dev
-  # The agent's offline shell (ADR 0011): `make check` / `make verify` of the starters, and rg.
-  - make
+  # The Cursor sandbox also has the bridge's own rg; the setup wizard and `ensure-rust` still install the package.
   - ripgrep
 
 scripts:

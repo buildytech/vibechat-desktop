@@ -34,7 +34,7 @@ const (
 func debAsset() string { return "vibechat-server-linux-" + runtime.GOARCH + ".deb" }
 
 // updater installs the newest official release: the GitHub "latest" release tag, its SHA256SUMS and the .deb,
-// checked against the sum before dpkg sees it. The sum comes from the same release, so it proves integrity (a broken
+// checked against the sum before apt-get install sees it. The sum comes from the same release, so it proves integrity (a broken
 // or swapped download), not origin; release signing comes later.
 type updater struct {
 	api        string // https://api.github.com
@@ -190,11 +190,13 @@ func (u *updater) run(ctx context.Context, checkOnly bool) error {
 	return nil
 }
 
-func dpkgInstall(deb string) error {
+func installDeb(deb string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("installing needs root (vibechat-update.service runs as root)")
 	}
-	cmd := procgroup.Command("dpkg", "-i", deb)
+	// apt-get pulls Depends (make for the agent's shell). dpkg -i would leave them uninstalled.
+	cmd := procgroup.Command("apt-get", "install", "-y", "-qq", "--no-install-recommends", deb)
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }
@@ -209,7 +211,7 @@ func update(args []string, stdout, stderr io.Writer) int {
 	p := serverPaths(os.Getenv)
 	u := &updater{
 		api: "https://api.github.com", download: "https://github.com", repo: releaseRepo,
-		client: &http.Client{Timeout: 10 * time.Minute}, current: appid.Version, install: dpkgInstall, out: stdout,
+		client: &http.Client{Timeout: 10 * time.Minute}, current: appid.Version, install: installDeb, out: stdout,
 		statusPath: p.updateStatusFile(),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)

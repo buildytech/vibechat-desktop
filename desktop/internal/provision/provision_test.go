@@ -320,7 +320,9 @@ func TestScriptsSayWhatTheArchitectureSays(t *testing.T) {
 		"listen=tcp:127.0.0.1:18120 connect=tcp:127.0.0.1:18120 bind=host", "listen=tcp:127.0.0.1:18121 connect=tcp:127.0.0.1:18121 bind=host",
 		"images:debian/13", "ipv6.address=none", "security.privileged")
 	has("server:apply", "sha256sum -c --strict --quiet want", BunSHA256, "apt-get install -y -qq --reinstall /root/vibechat-server.deb",
-		"ln -sfn bun /var/lib/vibechat/.bun/bin/node", "apt-get install -y -qq unattended-upgrades", "https://deb.debian.org")
+		"ln -sfn bun /var/lib/vibechat/.bun/bin/node", "apt-get install -y -qq unattended-upgrades", "https://deb.debian.org",
+		"gcc libc6-dev make ripgrep")
+	has("server:check", "command -v $c", "curl bwrap make")
 	has("preflight:check", "nproc", "need=20480")
 	has("egress:apply", "security.acls.default.egress.action=reject", `destination_port: "443"`, "registry.npmjs.org", "api.cursor.com", "api2.cursor.sh", "bun.sh",
 		"OnUnitActiveSec=10min", "--mode 0644")

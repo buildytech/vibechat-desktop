@@ -46,8 +46,9 @@ What the reproduction on the box showed (Cursor SDK bridge 1.2.0, its `cursorsan
      the committed CSS and the build log says why.
    - Crates come from `cargo fetch` at install (ADR 0005), Go modules from the host's `go mod download`; the agent
      builds offline against those caches.
-   - `make` and `ripgrep`: the setup wizard installs them with the container packages, the `.deb` recommends them,
-     and `ensure-rust` (root) installs missing ones as a warning. It never runs apt inside the package's postinstall
+   - `make` and `ripgrep`: the setup wizard installs them with the container packages, the `.deb` depends on `make`
+     and recommends `ripgrep`, official updates install the package with `apt-get` so `make` is pulled, and
+     `ensure-rust` (root) installs missing ones as a warning. It never runs apt inside the package's postinstall
      (dpkg holds the lock).
 3. **The CSS step runs before the build** (`server/internal/cssstep`). `cargo-dev` and `go-dev` run
    `bash scripts/css.sh` (with `TAILWIND` from the jail) before `cargo build` / `go build` when the project has the
