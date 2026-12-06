@@ -272,3 +272,22 @@ func TestFingerprintFollowsCSSInputsButNotTheStepOutput(t *testing.T) {
 		base = Fingerprint(dir)
 	}
 }
+
+func TestPresetFromDotEnvWinsOverMakefile(t *testing.T) {
+	dir := t.TempDir()
+	if got := presetFor(dir); got != "" {
+		t.Fatalf("no files: %q", got)
+	}
+	write(t, dir, "Makefile", "PRESET ?= corporate\n")
+	if got := presetFor(dir); got != "corporate" {
+		t.Fatalf("Makefile only: %q", got)
+	}
+	write(t, dir, ".env", "APP_NAME=x\n# APP_PRESET=shop\nAPP_PRESET=\"blog\" # chosen\n")
+	if got := presetFor(dir); got != "blog" {
+		t.Fatalf(".env: %q", got)
+	}
+	write(t, dir, ".env", "APP_PRESET=\n")
+	if got := presetFor(dir); got != "corporate" {
+		t.Fatalf("empty APP_PRESET falls back to the Makefile: %q", got)
+	}
+}

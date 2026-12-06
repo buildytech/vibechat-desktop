@@ -234,7 +234,26 @@ func buildProcs() int {
 	return 2
 }
 
-var presetRe = regexp.MustCompile(`(?m)^PRESET\s*\?=\s*([a-z]+)\s*$`)
+var (
+	presetRe    = regexp.MustCompile(`(?m)^PRESET\s*\?=\s*([a-z]+)\s*$`)
+	envPresetRe = regexp.MustCompile(`(?m)^\s*(?:export\s+)?APP_PRESET\s*=\s*["']?([a-z]+)["']?\s*(?:#.*)?$`)
+)
+
+// presetFor is the preset the site starts with: APP_PRESET in the project's .env (what the owner or the agent chose)
+// wins over the Makefile's `PRESET ?= x` default, which is only the starter's fallback ("" = the site's own default).
+func presetFor(dir string) string {
+	if raw, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
+		if m := envPresetRe.FindAllSubmatch(raw, -1); len(m) > 0 {
+			return string(m[len(m)-1][1])
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "Makefile")); err == nil {
+		if m := presetRe.FindSubmatch(raw); m != nil {
+			return string(m[1])
+		}
+	}
+	return ""
+}
 
 func (l *loop) start() error {
 	l.closeError()
@@ -248,10 +267,8 @@ func (l *loop) start() error {
 		args = []string{"dev", "--port", port}
 		extraEnv = []string{"PORT=" + port, "HOST=127.0.0.1"}
 	}
-	if raw, err := os.ReadFile(filepath.Join(l.o.Dir, "Makefile")); err == nil {
-		if m := presetRe.FindSubmatch(raw); m != nil {
-			args = append(args, "--preset", string(m[1]))
-		}
+	if preset := presetFor(l.o.Dir); preset != "" {
+		args = append(args, "--preset", preset)
 	}
 	l.rec.Step("Starting the site", 0)
 	l.siteOut.Reset()
