@@ -41,7 +41,7 @@ type manifest struct {
 // dev server, isolated the same way, binds 127.0.0.1 on a host-chosen port and its HMR client talks to the preview proxy port.
 func runners() map[string]templates.Profile {
 	viteDev := []string{"bun", "x", "vite", "--host", "127.0.0.1", "--port", "{port}", "--strictPort"}
-	viteEnv := map[string]string{"HMR_CLIENT_PORT": "{hmrPort}", "HMR_PROTOCOL": "ws", "BROWSER": "none"}
+	viteEnv := map[string]string{"HMR_CLIENT_PORT": "{hmrPort}", "HMR_PROTOCOL": "{hmrProtocol}", "BROWSER": "none"}
 	goCache := isolate.GoCache()
 	var goEnv, goWritable []string
 	if goCache != "" {

@@ -2,7 +2,9 @@ package host
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
@@ -171,10 +173,43 @@ func (h *Host) previewStatus(w http.ResponseWriter, _ *http.Request, prm Params)
 	WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *Host) previewGrant(w http.ResponseWriter, _ *http.Request, prm Params) {
+// PublicPreview is a Preview with a public gateway (ADR 0018): GrantPublic mints https://<id>.<suffix>/ grants; ok is
+// false when the server has no public suffix.
+type PublicPreview interface {
+	GrantPublic(projectID string) (url string, expires time.Time, ok bool, err error)
+}
+
+// viaLoopback: the request reached the host on a loopback name (the desktop app's tunnel, its Go side), not through
+// the owner's domain.
+func viaLoopback(hostport string) bool {
+	h := hostport
+	if hh, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hh
+	}
+	h = strings.Trim(h, "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (h *Host) previewGrant(w http.ResponseWriter, r *http.Request, prm Params) {
 	p, ok := h.project(w, prm["id"])
 	if !ok || h.noPreview(w, "none") {
 		return
+	}
+	// A Studio opened through the owner's domain gets the public preview name; the tunnel keeps *.preview.localhost.
+	if pp, isPublic := h.opts.Preview.(PublicPreview); isPublic && !viaLoopback(r.Host) {
+		url, exp, on, err := pp.GrantPublic(p.ID)
+		if on {
+			if err != nil {
+				WriteError(w, http.StatusConflict, err.Error())
+				return
+			}
+			WriteJSON(w, http.StatusOK, map[string]any{"url": url, "expiresAt": exp.UTC().Format(time.RFC3339)})
+			return
+		}
 	}
 	url, exp, err := h.opts.Preview.Grant(p.ID)
 	if err != nil {

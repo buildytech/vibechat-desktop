@@ -35,14 +35,14 @@ func TestHelperDevServer(t *testing.T) {
 			_ = rw.Flush()
 			return
 		}
-		fmt.Fprintf(w, "page %s host=%s hmr=%s q=%s cookie=%q", r.URL.Path, r.Host, os.Getenv("HMR_CLIENT_PORT"), r.URL.RawQuery, r.Header.Get("Cookie"))
+		fmt.Fprintf(w, "page %s host=%s hmr=%s proto=%s q=%s cookie=%q", r.URL.Path, r.Host, os.Getenv("HMR_CLIENT_PORT"), os.Getenv("HMR_PROTOCOL"), r.URL.RawQuery, r.Header.Get("Cookie"))
 	})
 	_ = http.ListenAndServe("127.0.0.1:"+port, nil)
 }
 
 func fakeProfile() templates.Profile {
 	return templates.Profile{ID: "fake", Dev: []string{os.Args[0], "-test.run=^TestHelperDevServer$", "--", "{port}"},
-		DevEnv: map[string]string{"VIBECHAT_FAKE_DEV": "1", "HMR_CLIENT_PORT": "{hmrPort}"}}
+		DevEnv: map[string]string{"VIBECHAT_FAKE_DEV": "1", "HMR_CLIENT_PORT": "{hmrPort}", "HMR_PROTOCOL": "{hmrProtocol}"}}
 }
 
 func startFake(t *testing.T) (*Manager, string) {

@@ -17,6 +17,13 @@
 // `<projectId>.preview.localhost:<port>` (project ids are hex, valid DNS labels; *.localhost resolves to loopback
 // without DNS), so one tunnel port carries every preview. Grants, cookies and the same-origin rule are unchanged; the
 // HMR client port is the gateway port.
+//
+// Public gateway (ADR 0018, SetPublicSuffix): the same listener also answers `<projectId>.<suffix>` (for example
+// x.preview.app.buildy.tw), the Host a TLS edge (Caddy) passes on. A public request opens only with a grant or the
+// preview's session cookie (both Secure, host-only on that name): Sec-Fetch-Site, Origin and Referer are headers any
+// client on the internet can send, so the same-origin rule is not used there. The host mints public grant URLs for
+// Studio requests that came through the owner's domain (host.PublicPreview); the HMR client then speaks wss on 443.
+// AskPath answers the edge's on-demand TLS question: a certificate only for a preview that runs.
 package preview
 
 import (
@@ -62,6 +69,8 @@ type Manager struct {
 
 	// gatewayPort > 0: gateway mode (one Host-routed listener, see Gateway).
 	gatewayPort int
+	// publicSuffix (gateway mode, ADR 0018): previews are also https://<id>.<publicSuffix>/ behind a TLS edge.
+	publicSuffix string
 
 	mu       sync.Mutex
 	projects map[string]*server
@@ -78,10 +87,58 @@ func NewGateway(log func(string), port int) *Manager {
 	return m
 }
 
+// AskPath is the on-demand TLS check of the public gateway (Caddy's `on_demand_tls { ask }`): GET
+// AskPath?domain=<name> answers 200 when name is <id>.<publicSuffix> of a preview that runs (or starts), else 404. It is
+// served only on a Host that is not a preview name, so the edge's preview route never reaches it.
+const AskPath = "/.well-known/vibechat/preview-tls-ask"
+
+// SetPublicSuffix turns on the public gateway (ADR 0018): suffix is a lower-case DNS name such as
+// "preview.app.buildy.tw" whose wildcard points at the TLS edge. Call it before Ensure; "" keeps localhost only.
+func (m *Manager) SetPublicSuffix(suffix string) error {
+	suffix = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(suffix)), ".")
+	if suffix == "" {
+		m.publicSuffix = ""
+		return nil
+	}
+	if m.gatewayPort == 0 {
+		return errors.New("a public preview suffix needs the preview gateway")
+	}
+	if err := checkSuffix(suffix); err != nil {
+		return err
+	}
+	m.publicSuffix = suffix
+	return nil
+}
+
+// PublicSuffix is the configured public suffix ("" when off).
+func (m *Manager) PublicSuffix() string { return m.publicSuffix }
+
+func checkSuffix(suffix string) error {
+	labels := strings.Split(suffix, ".")
+	if len(labels) < 2 || len(suffix) > 200 || strings.HasSuffix(suffix, "localhost") {
+		return fmt.Errorf("public preview suffix %q: want a DNS name such as preview.example.com", suffix)
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return fmt.Errorf("public preview suffix %q: bad label %q", suffix, l)
+		}
+		for _, c := range l {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return fmt.Errorf("public preview suffix %q: bad label %q", suffix, l)
+			}
+		}
+	}
+	return nil
+}
+
 // Gateway routes a request to the preview its Host names (gateway mode); unknown or stopped projects get 404.
 func (m *Manager) Gateway() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := m.gatewayID(r.Host)
+		if !ok && r.URL.Path == AskPath && m.publicSuffix != "" {
+			m.ask(w, r)
+			return
+		}
 		var s *server
 		if ok {
 			m.mu.Lock()
@@ -98,22 +155,73 @@ func (m *Manager) Gateway() http.Handler {
 	})
 }
 
-// gatewayID is the project id of "<id>.preview.localhost:<gatewayPort>".
+// ask answers AskPath: 200 only for <id>.<publicSuffix> of a preview this gateway runs.
+func (m *Manager) ask(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "GET", http.StatusMethodNotAllowed)
+		return
+	}
+	id, ok := m.publicID(r.URL.Query().Get("domain"))
+	if ok {
+		m.mu.Lock()
+		s := m.projects[id]
+		m.mu.Unlock()
+		ok = s != nil && s.base().Status != "exited"
+	}
+	if !ok {
+		http.Error(w, "no such preview", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// gatewayID is the project id of "<id>.preview.localhost:<gatewayPort>", or of "<id>.<publicSuffix>" (no port, or 443)
+// on a public gateway.
 func (m *Manager) gatewayID(hostport string) (string, bool) {
+	if id, ok := m.publicID(hostport); ok {
+		return id, true
+	}
 	h, port, err := net.SplitHostPort(hostport)
 	if err != nil || port != strconv.Itoa(m.gatewayPort) {
 		return "", false
 	}
 	id, ok := strings.CutSuffix(strings.ToLower(h), GatewayDomain)
-	if !ok || id == "" || len(id) > 63 {
+	if !ok || !hexID(id) {
 		return "", false
+	}
+	return id, true
+}
+
+// publicID is the project id of "<id>.<publicSuffix>" (no port, or :443); false when the public gateway is off.
+func (m *Manager) publicID(hostport string) (string, bool) {
+	if m.publicSuffix == "" {
+		return "", false
+	}
+	h := strings.ToLower(hostport)
+	if hh, port, err := net.SplitHostPort(h); err == nil {
+		if port != "443" {
+			return "", false
+		}
+		h = hh
+	}
+	id, ok := strings.CutSuffix(strings.TrimSuffix(h, "."), "."+m.publicSuffix)
+	if !ok || !hexID(id) {
+		return "", false
+	}
+	return id, true
+}
+
+// hexID: project ids are lower-case hex, one DNS label.
+func hexID(id string) bool {
+	if id == "" || len(id) > 63 {
+		return false
 	}
 	for _, c := range id {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return "", false
+			return false
 		}
 	}
-	return id, true
+	return true
 }
 
 // New returns a Manager. log may be nil.
@@ -125,22 +233,24 @@ func New(log func(string)) *Manager {
 }
 
 type server struct {
-	id       string
-	cmd      *exec.Cmd
-	done     chan struct{}
-	devPort  int
-	ln       net.Listener // nil in gateway mode
-	http     *http.Server // nil in gateway mode
-	handle   http.Handler
-	origin   string // http://127.0.0.1:<proxy port>, or http://<id>.preview.localhost:<gateway port>
-	session  string // cookie value
-	out      *tailBuffer
-	mu       sync.Mutex
-	status   string // starting | running | exited
-	ready    bool
-	err      string
-	grants   map[string]time.Time
-	stopping bool
+	id      string
+	cmd     *exec.Cmd
+	done    chan struct{}
+	devPort int
+	ln      net.Listener // nil in gateway mode
+	http    *http.Server // nil in gateway mode
+	handle  http.Handler
+	origin  string // http://127.0.0.1:<proxy port>, or http://<id>.preview.localhost:<gateway port>
+	// publicHost is <id>.<publicSuffix> on a public gateway (ADR 0018), else "".
+	publicHost string
+	session    string // cookie value
+	out        *tailBuffer
+	mu         sync.Mutex
+	status     string // starting | running | exited
+	ready      bool
+	err        string
+	grants     map[string]time.Time
+	stopping   bool
 	// publicOrigin: forward the browser's origin and keep the app's own security headers (templates.Profile).
 	publicOrigin bool
 	// dir is the project folder; fp answers the build inputs' fingerprint text of this runner; rec is the host's own
@@ -338,11 +448,17 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 			ln.Close()
 		}
 	}
-	argv := templates.Expand(p.Dev, devPort, proxyPort)
+	// The HMR client connects where the browser opened the page: the proxy port over ws, or, on a public gateway,
+	// the TLS edge on 443 over wss (a page opened through the SSH tunnel then has no HMR; it still loads).
+	hmrPort, hmrProtocol, publicHost := proxyPort, "ws", ""
+	if m.publicSuffix != "" {
+		hmrPort, hmrProtocol, publicHost = 443, "wss", id+"."+m.publicSuffix
+	}
+	argv := templates.Expand(p.Dev, devPort, hmrPort)
 	var extra []string
 	for k, v := range p.DevEnv {
-		v = strings.ReplaceAll(v, "{origin}", origin)
-		extra = append(extra, k+"="+templates.Expand([]string{v}, devPort, proxyPort)[0])
+		v = strings.ReplaceAll(strings.ReplaceAll(v, "{origin}", origin), "{hmrProtocol}", hmrProtocol)
+		extra = append(extra, k+"="+templates.Expand([]string{v}, devPort, hmrPort)[0])
 	}
 	extra = append(extra, "PORT="+strconv.Itoa(devPort))
 	// The dev server runs the project's vite.config (code the agent can write): isolated from the server (package
@@ -384,7 +500,7 @@ func (m *Manager) Ensure(id, dir string, p templates.Profile) (host.PreviewStatu
 	procgroup.Attach(cmd)
 	s := &server{
 		id: id, cmd: cmd, done: make(chan struct{}), devPort: devPort, ln: ln, out: out,
-		origin: origin, session: randomHex(24), status: "starting",
+		origin: origin, publicHost: publicHost, session: randomHex(24), status: "starting",
 		grants: map[string]time.Time{}, publicOrigin: p.PublicOrigin,
 		dir: dir, fp: fp, rec: rec,
 	}
@@ -524,6 +640,25 @@ func (m *Manager) Grant(id string) (string, time.Time, error) {
 	return s.origin + "/?" + GrantParam + "=" + tok, exp, nil
 }
 
+// GrantPublic mints a one-time URL on the public gateway, https://<id>.<publicSuffix>/?__buildy_grant=... (ADR 0018);
+// ok is false when the public gateway is off (the caller uses Grant).
+func (m *Manager) GrantPublic(id string) (string, time.Time, bool, error) {
+	if m.publicSuffix == "" {
+		return "", time.Time{}, false, nil
+	}
+	u, exp, err := m.Grant(id)
+	if err != nil {
+		return "", time.Time{}, true, err
+	}
+	m.mu.Lock()
+	s := m.projects[id]
+	m.mu.Unlock()
+	if s == nil || s.publicHost == "" {
+		return "", time.Time{}, true, errors.New("the preview is not running; press Play first")
+	}
+	return "https://" + s.publicHost + strings.TrimPrefix(u, s.origin), exp, true, nil
+}
+
 // Stop stops the project's dev server and proxy.
 func (m *Manager) Stop(id string) {
 	m.mu.Lock()
@@ -584,7 +719,19 @@ func (s *server) takeGrant(tok string) bool {
 	return time.Now().Before(exp)
 }
 
+// isPublicHost: h is this preview's public name (no port, or :443).
+func (s *server) isPublicHost(h string) bool {
+	if s.publicHost == "" {
+		return false
+	}
+	h = strings.TrimSuffix(strings.ToLower(h), ":443")
+	return strings.TrimSuffix(h, ".") == s.publicHost
+}
+
 func (s *server) hostAllowed(h string) bool {
+	if s.isPublicHost(h) {
+		return true
+	}
 	u, _ := url.Parse(s.origin)
 	if strings.HasSuffix(u.Hostname(), GatewayDomain) {
 		return strings.EqualFold(h, u.Host)
@@ -706,18 +853,21 @@ func (s *server) handler() http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
+		// A public request (through the TLS edge) proves itself with the grant or the cookie only: on the internet
+		// Sec-Fetch-Site, Origin and Referer are whatever the client writes (ADR 0018).
+		public := s.isPublicHost(r.Host)
 		q := r.URL.Query()
 		tok := q.Get(GrantParam)
 		ok := s.takeGrant(tok)
 		if ok {
 			for _, c := range []*http.Cookie{
 				{Name: cookieName, Value: s.session, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true},
-				{Name: cookieName + "_lax", Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode},
+				{Name: cookieName + "_lax", Value: s.session, Path: "/", HttpOnly: true, Secure: public, SameSite: http.SameSiteLaxMode},
 			} {
 				http.SetCookie(w, c)
 			}
 		}
-		if !ok && !s.hasCookie(r) && !s.sameOrigin(r) {
+		if !ok && !s.hasCookie(r) && (public || !s.sameOrigin(r)) {
 			w.Header().Set("content-type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(deniedPage))

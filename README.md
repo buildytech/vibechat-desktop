@@ -349,6 +349,9 @@ vibechat-server serve --allowed-host studio.example.com --browser-login
 
 `--allowed-host` accepts that domain besides loopback; `--browser-login` adds `/auth/login`, a form that takes the host
 token (`vibechat-server token new`, at most 5 tries a minute) and opens the usual session cookie. Both are off by default.
+`--preview-public-suffix preview.studio.example.com` also serves previews at `https://<projectId>.<suffix>/` behind your
+edge (wildcard DNS, on-demand TLS with the gateway's ask endpoint; ADR 0018); on that profile the API refuses requests a
+sibling origin of the site sends. Off by default.
 
 ## Installers
 

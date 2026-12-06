@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -111,6 +112,9 @@ func apiHandlerOpts(s host.Seam, seam http.Handler, ta *auth.TokenAuth, studio h
 		return (r.URL.Path == hello && r.Method == http.MethodGet) || r.URL.Path == s.Auth.SessionPath || (o.Login && r.URL.Path == auth.LoginPath)
 	}
 	inner := auth.MiddlewareHosts(ta, s.Prefix, public, o.Hosts, mux)
+	if o.Login || len(o.Hosts) > 0 {
+		inner = sameSiteGuard(inner)
+	}
 	if !o.Login {
 		return inner
 	}
@@ -124,6 +128,43 @@ func apiHandlerOpts(s host.Seam, seam http.Handler, ta *auth.TokenAuth, studio h
 		}
 		inner.ServeHTTP(w, r)
 	})
+}
+
+// sameSiteGuard (private-browser profile, ADR 0018): previews live on sibling names of the owner's domain
+// (<id>.preview.app.example), which browsers count as the same site, so the SameSite=Strict session cookie would ride
+// along on a request a preview page (project code) sends to the Studio's origin. Requests the browser marks as coming
+// from another origin of the site, or from another site, are refused unless they are plain top-level GET/HEAD
+// navigations; without Fetch Metadata, a state-changing request whose Origin is not this host is refused. Clients
+// that are not browsers (Bearer, the edge's health check) send none of these headers.
+func sameSiteGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if crossOriginRefused(r) {
+			w.Header().Set("content-type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("cross-origin request refused\n"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func crossOriginRefused(r *http.Request) bool {
+	safe := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-site", "cross-site":
+		return !(r.Header.Get("Sec-Fetch-Mode") == "navigate" && (r.Method == http.MethodGet || r.Method == http.MethodHead))
+	case "same-origin", "none":
+		return false
+	}
+	if safe {
+		return false
+	}
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return false
+	}
+	u, err := url.Parse(o)
+	return err != nil || !strings.EqualFold(u.Host, r.Host)
 }
 
 func splitHosts(v string) []string {
@@ -142,6 +183,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	listen := fs.String("listen", envOr("VIBECHAT_LISTEN", defaultListen), "API + Studio address (loopback only)")
 	previewListen := fs.String("preview-listen", envOr("VIBECHAT_PREVIEW_LISTEN", defaultPreviewListen), "preview gateway address (loopback only)")
 	allowedHosts := fs.String("allowed-host", os.Getenv("VIBECHAT_ALLOWED_HOSTS"), "private-browser: comma-separated domain(s) served by your TLS reverse proxy")
+	previewSuffix := fs.String("preview-public-suffix", os.Getenv("VIBECHAT_PREVIEW_PUBLIC_SUFFIX"), "private-browser: previews also answer https://<id>.<suffix>/ behind your TLS edge (ADR 0018), e.g. preview.app.example.com")
 	browserLogin := fs.Bool("browser-login", os.Getenv("VIBECHAT_BROWSER_LOGIN") == "1", "private-browser: sign in with the host token in a browser form (/auth/login)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -208,6 +250,12 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		log.Printf("node: %s", node)
 	}
 	gw := preview.NewGateway(logf, previewPort)
+	if err := gw.SetPublicSuffix(*previewSuffix); err != nil {
+		return fail(err)
+	}
+	if sfx := gw.PublicSuffix(); sfx != "" {
+		log.Printf("preview gateway: public https://<id>.%s/ (TLS ask %s)", sfx, preview.AskPath)
+	}
 	cont, err := loadContour(p)
 	if err != nil {
 		return fail(fmt.Errorf("contour: %w", err))

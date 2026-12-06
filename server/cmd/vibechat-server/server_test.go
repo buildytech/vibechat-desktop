@@ -279,3 +279,42 @@ func TestOSCheckWantsDebian13(t *testing.T) {
 		}
 	}
 }
+
+// TestSameSiteGuard (ADR 0018): on the private-browser profile a request a sibling origin of the site (a preview at
+// <id>.preview.<domain>) or another site makes is refused, except a top-level GET navigation; Bearer clients and the
+// Studio's own requests pass.
+func TestSameSiteGuard(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	g := sameSiteGuard(ok)
+	cases := []struct {
+		method string
+		hdr    map[string]string
+		want   int
+	}{
+		{"POST", map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "https://app.example.test"}, 204},
+		{"GET", map[string]string{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"}, 204},
+		{"GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate"}, 204},
+		{"GET", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}, 204},
+		{"POST", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate"}, 403},
+		{"POST", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors"}, 403},
+		{"GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors"}, 403},
+		{"GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors"}, 403},
+		{"POST", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors"}, 403},
+		{"POST", map[string]string{"Origin": "https://aa.preview.app.example.test"}, 403},
+		{"POST", map[string]string{"Origin": "null"}, 403},
+		{"POST", map[string]string{"Origin": "https://app.example.test"}, 204},
+		{"POST", nil, 204}, // Bearer clients, curl
+		{"GET", nil, 204},  // the edge's health check
+	}
+	for i, c := range cases {
+		req := httptest.NewRequest(c.method, "https://app.example.test/runtime/v1/projects", nil)
+		for k, v := range c.hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		g.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("case %d %s %v: %d, want %d", i, c.method, c.hdr, rec.Code, c.want)
+		}
+	}
+}
