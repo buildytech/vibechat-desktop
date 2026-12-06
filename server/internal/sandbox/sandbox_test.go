@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,8 +223,9 @@ func TestSandboxJSONWithNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	np := v["networkPolicy"].(map[string]any)
-	if np["default"] != "allow" {
-		t.Fatalf("open: %v", v)
+	// Open is "*.<tld>" for every TLD behind a default deny (the SDK starts its egress proxy only then).
+	if allow, _ := np["allow"].([]any); np["default"] != "deny" || len(allow) < 1000 || !slices.Contains(allow, any("*.com")) || !slices.Contains(allow, any("*.xn--p1ai")) {
+		t.Fatalf("open: default %v, %d allow entries", np["default"], len(allow))
 	}
 	if err := json.Unmarshal(SandboxJSONWithNetwork(nil, nil, netpolicy.Policy{Mode: netpolicy.Allowlist, Hosts: []string{"example.com"}}), &v); err != nil {
 		t.Fatal(err)

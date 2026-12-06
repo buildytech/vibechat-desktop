@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,16 @@ func TestAllowsHost(t *testing.T) {
 	}
 	if !((Policy{Mode: Open}).AllowsHost("example.com")) || (Policy{Mode: Open}).AllowsHost("127.0.0.1") || (Policy{Mode: Closed}).AllowsHost("example.com") {
 		t.Fatal("open/closed")
+	}
+}
+
+func TestOpenIsEveryTLDBehindADeny(t *testing.T) {
+	np := CursorNetworkPolicy(Policy{Mode: Open})
+	allow := OpenAllow()
+	if np.Default != "deny" || len(np.Allow) != len(allow) || len(allow) < 1000 || slices.Contains(allow, "*") || !slices.Contains(allow, "*.com") {
+		t.Fatalf("open: %s, %d entries", np.Default, len(np.Allow))
+	}
+	if mode, ok := ParseRepoSandbox(RepoSandboxJSON(Policy{Mode: Open})); !ok || mode != Open {
+		t.Fatalf("the host's own open file: %v %v", mode, ok)
 	}
 }

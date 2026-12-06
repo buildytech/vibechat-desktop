@@ -6,11 +6,13 @@
 package netpolicy
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -250,7 +252,7 @@ type NetworkPolicy struct {
 func CursorNetworkPolicy(p Policy) NetworkPolicy {
 	switch p.Mode {
 	case Open:
-		return NetworkPolicy{Version: 1, Default: "allow"}
+		return NetworkPolicy{Version: 1, Default: "deny", Allow: OpenAllow()}
 	case Allowlist:
 		return NetworkPolicy{Version: 1, Default: "deny", Allow: append([]string{}, p.Hosts...)}
 	}
@@ -288,7 +290,7 @@ func ParseRepoSandbox(raw []byte) (Mode, bool) {
 	}
 	switch rs.Mode {
 	case Open:
-		if rs.NetworkPolicy.Default == "allow" {
+		if rs.NetworkPolicy.Default == "allow" || (rs.NetworkPolicy.Default == "deny" && slices.Equal(rs.NetworkPolicy.Allow, OpenAllow())) {
 			return Open, true
 		}
 	case Allowlist:
@@ -301,4 +303,21 @@ func ParseRepoSandbox(raw []byte) (Mode, bool) {
 		}
 	}
 	return Closed, false
+}
+
+//go:embed open-tlds.txt
+var openTLDs string
+
+// OpenAllow is Open mode as the Cursor SDK sandbox needs it: "*.<tld>" for every IANA top-level domain behind a
+// default deny. With {"default": "allow"} the SDK starts the agent's shell in its own network namespace without the
+// egress proxy, so Open was offline (curl: could not resolve host); a bare "*" is refused by the proxy
+// ("unsupported_wildcard_pattern"). Every host name matches one of these; IP literals do not (use a name).
+func OpenAllow() []string {
+	var out []string
+	for _, line := range strings.Split(openTLDs, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, "*."+line)
+		}
+	}
+	return out
 }
