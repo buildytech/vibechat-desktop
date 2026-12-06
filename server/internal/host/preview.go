@@ -105,9 +105,18 @@ func (h *Host) ensurePreview(w http.ResponseWriter, r *http.Request, prm Params)
 	if err := excludeFromGit(p.Path, "/"+previewReportDir+"/"); err != nil {
 		h.opts.Log("preview: " + err.Error())
 	}
-	st, err := h.opts.Preview.Ensure(p.ID, p.Path, tpl)
+	if h.managedBusy(p.ID) {
+		WriteError(w, http.StatusConflict, "The project is switching its database. The preview starts again when it has finished.")
+		return
+	}
+	mtpl, err := h.managedProfile(p, tpl)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "Could not start the preview: "+err.Error())
+		WriteError(w, http.StatusConflict, err.Error())
+		return
+	}
+	st, err := h.opts.Preview.Ensure(p.ID, p.Path, mtpl)
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "Could not start the preview: "+redactManaged(err.Error()))
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"status": st.Status, "previewUrl": st.URL, "publicOrigin": tpl.PublicOrigin})

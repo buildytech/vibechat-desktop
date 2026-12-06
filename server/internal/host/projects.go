@@ -301,6 +301,7 @@ func (h *Host) deleteProject(w http.ResponseWriter, r *http.Request, prm Params)
 	if h.opts.Preview != nil {
 		h.opts.Preview.Stop(p.ID)
 	}
+	h.dropManagedProject(p.ID)
 	if err := h.opts.Store.DeleteProject(p.ID); err != nil {
 		WriteError(w, http.StatusInternalServerError, err.Error())
 		return

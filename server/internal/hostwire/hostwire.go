@@ -55,6 +55,8 @@ type Config struct {
 	Diagnostics host.Diagnostics
 	Updater     host.Updater
 	Bearer      func(*http.Request) bool
+	// Managed is BuildY managed mode (server only, ADR 0017); nil = off.
+	Managed *host.ManagedOptions
 }
 
 // New builds the host seam with its store, the Cursor agent runner (bridge + mandatory SDK sandbox) and the
@@ -118,6 +120,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
 		Diagnostics: c.Diagnostics, Updater: c.Updater, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
+		Managed: c.Managed,
 	})
 	var once sync.Once
 	return h, func() {

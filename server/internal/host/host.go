@@ -63,6 +63,9 @@ type Options struct {
 	Bearer       func(*http.Request) bool
 	// Updater is the on-demand official update (ADR 0007); nil = 501.
 	Updater Updater
+	// Managed is BuildY managed mode (ADR 0017): the PostgreSQL cluster of vibechat-server; nil = off (the routes
+	// answer that it is not available).
+	Managed *ManagedOptions
 }
 
 // TicketIssuer is auth.TokenAuth's ticket side.
@@ -94,6 +97,8 @@ type Host struct {
 	progress map[string]*setupProgress // what an open ZIP import is doing, by project id
 	// fsMu has one lock per project for the editor's file operations (fsops.go).
 	fsMu sync.Map
+	// managed is the managed-mode switches in flight (managed.go).
+	managed managedState
 }
 
 // New builds the host and registers the routes this build implements.
@@ -121,6 +126,7 @@ func New(opts Options) *Host {
 	h.registerPreview()
 	h.registerPreviewData()
 	h.registerNetwork()
+	h.registerManaged()
 	return h
 }
 

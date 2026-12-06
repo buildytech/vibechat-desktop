@@ -88,6 +88,7 @@ func doctor(p paths, listen string, out io.Writer) int {
 	}
 	cs = append(cs, goCheck(p))
 	cs = append(cs, rustChecks()...)
+	cs = append(cs, managedCheck(p))
 	code := 0
 	for _, c := range cs {
 		fmt.Fprintf(out, "%-4s %-11s %s\n", c.level, c.name, c.detail)

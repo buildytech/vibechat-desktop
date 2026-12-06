@@ -98,6 +98,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stderr, "Removed the Cursor key from this server.")
 		return 0
+	case "set-postgres-admin":
+		return setPostgresAdmin(p, stdin, stderr)
 	case "doctor":
 		return doctor(p, defaultListen, stdout)
 	case "edition":
@@ -119,7 +121,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "--bridge-smoke":
 		return hostwire.BridgeSmoke(p.data, "stderr")
 	case "-h", "--help", "help":
-		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | doctor | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
+		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | doctor | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
 		return 0
 	}
 	fmt.Fprintf(stderr, "vibechat-server: unknown command %q (try --help)\n", cmd)

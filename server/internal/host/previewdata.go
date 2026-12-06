@@ -374,6 +374,10 @@ func (h *Host) dataSpec(p store.Project) *previewDataSpec {
 	if !ok || h.opts.Preview == nil || len(tpl.Dev) == 0 {
 		return nil
 	}
+	// A managed project's data is its PostgreSQL database: the SQLite reset does not apply (ADR 0017).
+	if h.opts.Managed != nil && (h.managedRecord(p.ID).State != store.ManagedOff && h.managedRecord(p.ID).State != store.ManagedFailed || h.managedBusy(p.ID)) {
+		return nil
+	}
 	return previewDataSpecFor(tpl)
 }
 
@@ -587,6 +591,10 @@ func (h *Host) previewDataAction(w http.ResponseWriter, r *http.Request, prm Par
 func (h *Host) restartPreview(p store.Project, tpl templates.Profile) (PreviewStatus, error) {
 	if err := excludeFromGit(p.Path, "/"+previewReportDir+"/"); err != nil {
 		h.opts.Log("preview: " + err.Error())
+	}
+	tpl, err := h.managedProfile(p, tpl)
+	if err != nil {
+		return PreviewStatus{}, err
 	}
 	return h.opts.Preview.Ensure(p.ID, p.Path, tpl)
 }

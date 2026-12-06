@@ -217,6 +217,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		DataDir: p.data, ProjectsDir: p.projects, Keys: keys, Preview: gw, Contour: cont,
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
 		Diagnostics: newServerDiag(p, *listen, ring), Updater: newServerUpdate(p), Bearer: ta.Bearer,
+		Managed: managedOptions(p),
 	})
 	if err != nil {
 		return fail(err)
