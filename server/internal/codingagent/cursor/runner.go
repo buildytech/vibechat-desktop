@@ -18,6 +18,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/bridge"
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 )
@@ -53,6 +54,9 @@ type Runner struct {
 	unavailable map[string]map[string]bool
 	// noSandbox: agents run without the SDK sandbox (Windows, or the bridge refused it once).
 	noSandbox bool
+	// netMu covers the shared user-level sandbox.json (every Cursor run uses the same agent-home) and agentMode.
+	netMu     sync.Mutex
+	agentMode map[string]netpolicy.Mode
 }
 
 // NewRunner checks the sandbox once (helper present + preflight) and prepares the private agent home.
@@ -100,8 +104,14 @@ func (r *Runner) checkSandbox() error {
 // installed on a project's first use or the Tailwind CLI downloaded after the server started become readable for the
 // next run without a restart. The SDK reads the file whenever it builds a shell's policy.
 func (r *Runner) refreshSandbox() error {
+	r.netMu.Lock()
+	defer r.netMu.Unlock()
+	return r.writeUserSandbox(netpolicy.Policy{})
+}
+
+func (r *Runner) writeUserSandbox(p netpolicy.Policy) error {
 	tc := agenttools.Current()
-	return sandbox.WriteSandbox(r.home(), RuntimeReadPaths(exec.LookPath), tc.Write)
+	return sandbox.WriteSandboxNetwork(r.home(), RuntimeReadPaths(exec.LookPath), tc.Write, p)
 }
 
 // toolEnv is what the bridge (and so every agent shell) gets on top of the server's environment: the offline toolchain
@@ -404,20 +414,33 @@ func (r *Runner) withSandboxFallback(cwd string, model Selection, call func(map[
 }
 
 // EnsureAgent creates a Cursor agent for cwd, or resumes agentID (in this or a restarted bridge).
-func (r *Runner) EnsureAgent(ctx context.Context, agentID, cwd string, model Selection) (string, error) {
+// net is the project's network mode for this run: it is written into the shared user-level sandbox.json for the
+// duration of CreateAgent (the SDK caches that requested policy; without a default-allow there, open mode stays
+// offline after a team deny is merged). The file is restored afterwards. A resume is skipped when the mode changed,
+// or when the mode is open and this process did not create the agent in open mode (a cached requested policy would
+// still lack default allow).
+func (r *Runner) EnsureAgent(ctx context.Context, agentID, cwd string, model Selection, net netpolicy.Policy) (string, error) {
 	p, err := r.client(ctx)
 	if err != nil {
 		return "", err
 	}
+	r.netMu.Lock()
+	defer r.netMu.Unlock()
+	if err := r.writeUserSandbox(net); err != nil && r.o.Log != nil {
+		r.o.Log("agent: user sandbox.json network policy: " + err.Error())
+	}
+	defer func() { _ = r.writeUserSandbox(netpolicy.Policy{}) }()
 	type idRes struct {
 		AgentID string `json:"agentId"`
 	}
-	if agentID != "" {
+	if agentID != "" && r.resumeOK(agentID, net.Mode) {
 		var res idRes
 		if err := r.withSandboxFallback(cwd, model, func(opts map[string]any) error {
 			return p.Unary(ctx, "SdkAgentService", "ResumeAgent", map[string]any{"agentId": agentID, "options": opts}, &res)
 		}); err == nil {
-			return firstNonEmpty(res.AgentID, agentID), nil
+			id := firstNonEmpty(res.AgentID, agentID)
+			r.rememberMode(id, net.Mode)
+			return id, nil
 		}
 	}
 	var res idRes
@@ -429,7 +452,26 @@ func (r *Runner) EnsureAgent(ctx context.Context, agentID, cwd string, model Sel
 	if res.AgentID == "" {
 		return "", errors.New("bridge returned no agent id")
 	}
+	r.rememberMode(res.AgentID, net.Mode)
 	return res.AgentID, nil
+}
+
+func (r *Runner) resumeOK(agentID string, mode netpolicy.Mode) bool {
+	if r.agentMode == nil {
+		return mode != netpolicy.Open
+	}
+	prev, ok := r.agentMode[agentID]
+	if !ok {
+		return mode != netpolicy.Open
+	}
+	return prev == mode
+}
+
+func (r *Runner) rememberMode(id string, mode netpolicy.Mode) {
+	if r.agentMode == nil {
+		r.agentMode = map[string]netpolicy.Mode{}
+	}
+	r.agentMode[id] = mode
 }
 
 // Image is a prompt attachment (base64 data).

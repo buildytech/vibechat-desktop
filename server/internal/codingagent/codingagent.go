@@ -152,8 +152,9 @@ type OpenRequest struct {
 	ModelID     string
 	ModelParams []ModelParam
 	// Network is the project's Network & tools setting (ADR 0015). The Cursor SDK takes it from the per-workspace
-	// sandbox.json the host writes before the run; Pi gives its jail the network only in open mode (it has no per-host
-	// filter, so allowlist stays closed there).
+	// sandbox.json the host writes before the run (and, for open mode, from the user-level file at CreateAgent). Pi
+	// gives its jail the host network in open mode; in allowlist mode the tool shell reaches only the listed hosts
+	// through the host's egress proxy.
 	Network netpolicy.Policy
 }
 

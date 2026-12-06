@@ -160,3 +160,19 @@ func TestInstallHelperUsageLines(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowsHost(t *testing.T) {
+	al := Policy{Mode: Allowlist, Hosts: []string{"registry.npmjs.org", "*.example.com"}}
+	for host, want := range map[string]bool{
+		"registry.npmjs.org": true, "REGISTRY.NPMJS.ORG:443": true, "cdn.npmjs.org": false,
+		"foo.example.com": true, "example.com": false, "not.example.org": false,
+		"127.0.0.1": false, "localhost": false, "169.254.169.254": false, "": false,
+	} {
+		if al.AllowsHost(host) != want {
+			t.Errorf("%s: %v", host, !want)
+		}
+	}
+	if !((Policy{Mode: Open}).AllowsHost("example.com")) || (Policy{Mode: Open}).AllowsHost("127.0.0.1") || (Policy{Mode: Closed}).AllowsHost("example.com") {
+		t.Fatal("open/closed")
+	}
+}

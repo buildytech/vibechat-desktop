@@ -10,8 +10,8 @@ const InstallScript = ".vibechat/install.sh"
 
 // NoteFacts is what the network note needs to know about the run besides the policy.
 type NoteFacts struct {
-	// PerHostFilter: the runtime's sandbox can enforce Allowlist (the Cursor SDK); without it (Pi) the shell is
-	// closed in Allowlist mode.
+	// PerHostFilter: the runtime can enforce Allowlist (the Cursor SDK sandbox, or Pi's host-side egress proxy);
+	// without it the shell is closed in Allowlist mode.
 	PerHostFilter bool
 	// UI8Kit: the project has ui8kit.config.json; NPM: it has package.json.
 	UI8Kit, NPM bool

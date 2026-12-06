@@ -243,7 +243,7 @@ func (a *Adapter) Open(_ context.Context, req codingagent.OpenRequest) (codingag
 	if err != nil {
 		return nil, &codingagent.OpenError{Phase: codingagent.PhaseSession, Err: err}
 	}
-	return &session{a: a, handle: handle, model: m, cwd: cwd, net: req.Network.Mode == netpolicy.Open}, nil
+	return &session{a: a, handle: handle, model: m, cwd: cwd, pol: req.Network}, nil
 }
 
 func clipID(s string) string {
@@ -264,8 +264,9 @@ type session struct {
 	handle string
 	model  ModelEntry
 	cwd    string
-	// net: the project's network mode is open (ADR 0015); otherwise the jail and the shell have no network.
-	net bool
+	// pol is the project's Network & tools setting (ADR 0015): open keeps the host network; allowlist gives the tool
+	// shell a host-side filtering proxy; otherwise the jail and the shell have no network.
+	pol netpolicy.Policy
 }
 
 func (s *session) Handle() string { return s.handle }

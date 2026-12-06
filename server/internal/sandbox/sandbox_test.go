@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 )
 
 func in(tool string, input map[string]any) HookInput {
@@ -211,5 +213,30 @@ func TestShellPolicyIsTheSDKs(t *testing.T) {
 	}
 	if strings.Join(s.AdditionalReadwritePaths, " ") != "/cache/agent-target "+scratch {
 		t.Errorf("write paths: %v", s.AdditionalReadwritePaths)
+	}
+}
+
+func TestSandboxJSONWithNetwork(t *testing.T) {
+	var v map[string]any
+	if err := json.Unmarshal(SandboxJSONWithNetwork(nil, nil, netpolicy.Policy{Mode: netpolicy.Open}), &v); err != nil {
+		t.Fatal(err)
+	}
+	np := v["networkPolicy"].(map[string]any)
+	if np["default"] != "allow" {
+		t.Fatalf("open: %v", v)
+	}
+	if err := json.Unmarshal(SandboxJSONWithNetwork(nil, nil, netpolicy.Policy{Mode: netpolicy.Allowlist, Hosts: []string{"example.com"}}), &v); err != nil {
+		t.Fatal(err)
+	}
+	np = v["networkPolicy"].(map[string]any)
+	if np["default"] != "deny" {
+		t.Fatalf("allowlist: %v", v)
+	}
+	v = map[string]any{}
+	if err := json.Unmarshal(SandboxJSONWith(nil, nil), &v); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := v["networkPolicy"]; ok {
+		t.Fatal("at rest the user file must omit networkPolicy")
 	}
 }

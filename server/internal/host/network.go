@@ -45,7 +45,7 @@ func (h *Host) registerNetwork() {
 type networkRuntime struct {
 	Runtime string `json:"runtime"`
 	Label   string `json:"label"`
-	// PerHostFilter: allowlist mode works (the Cursor SDK sandbox); false: allowlist stays closed (Pi).
+	// PerHostFilter: allowlist mode works (the Cursor SDK sandbox, or Pi's host-side egress proxy); false: allowlist stays closed.
 	PerHostFilter bool `json:"perHostFilter"`
 }
 
@@ -65,7 +65,9 @@ func (h *Host) networkAnswer(p netpolicy.Policy) map[string]any {
 		"limits": map[string]int{"hosts": netpolicy.MaxHosts, "packages": netpolicy.MaxPackages, "fonts": netpolicy.MaxFonts}}
 }
 
-func perHostFilter(runtime string) bool { return runtime == codingagent.RuntimeCursorSDK }
+func perHostFilter(runtime string) bool {
+	return runtime == codingagent.RuntimeCursorSDK || runtime == codingagent.RuntimePi
+}
 
 func (h *Host) getNetwork(w http.ResponseWriter, r *http.Request, prm Params) {
 	p, ok := h.project(w, prm["id"])

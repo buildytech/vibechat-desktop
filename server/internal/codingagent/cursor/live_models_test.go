@@ -10,6 +10,7 @@ package cursor
 import (
 	"context"
 	"errors"
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 	"os"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestLiveMenuRuns(t *testing.T) {
 			continue
 		}
 		ws := t.TempDir()
-		agentID, err := r.EnsureAgent(ctx, "", ws, sel)
+		agentID, err := r.EnsureAgent(ctx, "", ws, sel, netpolicy.Default())
 		if err != nil {
 			t.Errorf("%s %+v: create: %s", id, sel, bridge.Redact(err.Error(), key))
 			continue

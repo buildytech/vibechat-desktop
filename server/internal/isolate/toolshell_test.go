@@ -137,3 +137,25 @@ func TestToolShellRunsTheCommandInANestedJail(t *testing.T) {
 		t.Fatalf("the working directory is not kept: %s", got)
 	}
 }
+
+func TestToolShellScriptProxy(t *testing.T) {
+	s, err := ToolShellScriptProxy("/usr/bin/bwrap", "/usr/bin/bash", []string{"/tmp/vc-gw"}, false,
+		"/tmp/vc-egress/proxy.sock", "/tmp/vc-egress/relay", "127.0.0.1:19201", "VIBECHAT_GW_SOCK")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--unshare-net", "--proxy-relay", "/tmp/vc-egress/proxy.sock", "HTTP_PROXY=http://127.0.0.1:19201", "HTTPS_PROXY=http://127.0.0.1:19201", "unset NO_PROXY no_proxy", "sh \"$@\""} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in script:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "--tmpfs '/tmp/vc-egress'") {
+		t.Fatal("must not mask the proxy socket")
+	}
+	if _, err := ToolShellScriptProxy("/usr/bin/bwrap", "/usr/bin/bash", nil, true, "/tmp/vc-egress/proxy.sock", "/tmp/vc-egress/relay", "127.0.0.1:19201"); err == nil {
+		t.Fatal("open + proxy must be refused")
+	}
+	if _, err := ToolShellScriptProxy("/usr/bin/bwrap", "/usr/bin/bash", nil, false, "/tmp/vc-egress/proxy.sock", "", "127.0.0.1:19201"); err == nil {
+		t.Fatal("partial proxy args must be refused")
+	}
+}

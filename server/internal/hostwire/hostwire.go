@@ -21,6 +21,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent/cursor"
 	"github.com/buildytech/vibechat-desktop/server/internal/contour"
 	"github.com/buildytech/vibechat-desktop/server/internal/host"
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 	"github.com/buildytech/vibechat-desktop/server/internal/secrets"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 )
@@ -212,7 +213,7 @@ func CheckKey(data, logFile string, keys codingagent.KeyStore, setKeyHint string
 	if err != nil {
 		sel = cursor.Selection{ID: "default"}
 	}
-	id, err := runner.EnsureAgent(ctx, "", ws, sel)
+	id, err := runner.EnsureAgent(ctx, "", ws, sel, netpolicy.Default())
 	report("agent create", err)
 	if err == nil {
 		say("ok agent create: %s", id)

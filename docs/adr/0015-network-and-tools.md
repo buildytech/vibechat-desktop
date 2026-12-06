@@ -35,9 +35,13 @@ notes get a `{{network}}` placeholder).
    file with exactly the host's keys and a mode that matches its policy. The permission hook lets network commands
    through only when that file opens the network; writes under `.cursor/` stay refused. The doctor and the probes see
    the same policy (`sandbox.ShellPolicy`).
-3. **Pi: the jail.** `open` drops `--unshare-net` from the outer jail and the nested tool shell (`OpenRequest.Network`).
-   Pi has no per-host filter, so `allowlist` stays closed for it; the API says so per runtime (`perHostFilter`), the
-   Studio names it, and the note tells the agent.
+3. **Pi: the jail and the host egress proxy.** `open` drops `--unshare-net` from the outer jail and the nested tool
+   shell (`OpenRequest.Network`). `allowlist` keeps `--unshare-net` (the shell has only loopback, so it cannot reach the
+   provider gateway or the internet directly). The host runs a small HTTP(S) CONNECT proxy (`server/internal/egressproxy`)
+   on a Unix socket bound into the jail at `/tmp/vc-egress` (not the masked gateway folder). The tool-shell wrapper
+   starts `vibechat-server --proxy-relay` on `127.0.0.1:19201` inside the nested netns and sets `HTTP_PROXY` /
+   `HTTPS_PROXY` to it. The proxy allows only the project's hosts (`Policy.AllowsHost`). The API says `perHostFilter: true`
+   for Pi; the host note lists the hosts the same way as for the Cursor SDK.
 4. **Install tools run by the host, asked for through a request file.** Before every run the host writes
    `.vibechat/install.sh` (POSIX sh) into the work folder. The agent runs
    `sh .vibechat/install.sh ui8kit add <items>`, `… bun add <pkg>[@<version>]` or `… font <family> [--variable]`. The
@@ -66,10 +70,18 @@ notes get a `{{network}}` placeholder).
 
 - Closed stays the default and the agent still gets its components, packages and fonts, through the host, inside the
   limits the person set.
-- Allowlist for the Cursor SDK relies on the sandbox proxy (`HTTP(S)_PROXY`); Bun and curl honor it, Node's `fetch`
-  does not. The live check of allowlist and open with a real Cursor key is still to do (the SDK's team-admin policy
-  could force deny on some accounts).
-- Pi gets allowlist only with an egress proxy of its own (not built).
+- Allowlist for the Cursor SDK relies on the SDK's own sandbox proxy (`HTTP(S)_PROXY`); Bun and curl honor it, Node's
+  `fetch` does not. A live check (v0.2.26, a real Cursor key) confirmed: closed blocks `curl` in the hook; allowlist
+  lets `registry.npmjs.org` through (HTTP 200) and returns CONNECT 403 for a host that is not listed; a team-admin
+  "unavailable" clamp was not in effect (it would have closed allowlist too). Open mode failed in that check: the
+  workspace file had `default: allow`, but the SDK caches the *requested* policy at `CreateAgent` and, when that request
+  has no default-allow (a user-level file with no network field, or an agent first created in another mode), a team or
+  default deny wins and the shell has no proxy (`curl` fails with DNS "Could not resolve host"). The host now writes the
+  run's policy into the shared user-level `~/.cursor/sandbox.json` for the duration of `CreateAgent`, serializes Cursor
+  creates so concurrent runs cannot clobber that file, restores the file afterwards (so a later allowlist run is not
+  opened by `shouldPreserveAllowAllNetwork`), and does not resume an agent when switching into open mode.
+- Pi allowlist uses the host egress proxy above (not the Cursor SDK proxy: the SDK overwrites `HTTP_PROXY` for its own
+  shells). Direct egress from the tool shell stays blocked by `--unshare-net`.
 - An install runs third-party code only as far as Bun does (lifecycle scripts of trusted dependencies), on the host
   side but in the tools jail (writes only to the work folder and the Bun cache). That is why packages need an allowlist
   and `*` is an explicit choice.

@@ -30,18 +30,27 @@ func HookCommand(exe, event string) string {
 }
 
 // SandboxJSON is the user-level sandbox.json: shell reads limited to the workspace (plus the SDK's system runtime
-// paths and readPaths). It carries no network policy: the network of a run is the project's (netpolicy, ADR 0015), in
-// the per-workspace .cursor/sandbox.json the host writes before every run (WriteWorkspaceNetwork). The SDK lets a
+// paths and readPaths). At rest it carries no network policy: the network of a run is the project's (netpolicy, ADR 0015),
+// in the per-workspace .cursor/sandbox.json the host writes before every run (WriteWorkspaceNetwork). The SDK lets a
 // "deny" default win in either file and denies when neither has a network policy, so a workspace without the host's
-// file stays closed. readPaths are the tool runtimes the agent's shell needs: the folders of bun
-// and node and, on Linux, /proc (Bun's JavaScriptCore reads /proc/self/maps; without it bun aborts and `bun run`
-// cannot find package.json). Other processes' /proc entries stay closed: the sandbox may not ptrace-read outside
-// its domain, so e.g. the bridge's environment is not readable.
+// file stays closed. For an open-mode Cursor agent the runner briefly writes the run's policy here too during
+// CreateAgent (WriteSandboxNetwork): the SDK caches the requested policy at create time, and a missing default-allow
+// there is merged with a team deny and leaves the shell offline. The file is restored afterwards so a later allowlist
+// run is not opened by shouldPreserveAllowAllNetwork. readPaths are the tool runtimes the agent's shell needs: the
+// folders of bun and node and, on Linux, /proc (Bun's JavaScriptCore reads /proc/self/maps; without it bun aborts and
+// `bun run` cannot find package.json). Other processes' /proc entries stay closed: the sandbox may not ptrace-read
+// outside its domain, so e.g. the bridge's environment is not readable.
 func SandboxJSON(readPaths []string) []byte { return SandboxJSONWith(readPaths, nil) }
 
 // SandboxJSONWith is SandboxJSON plus writePaths: folders outside the workspace the agent's shell may write (ADR 0011:
 // the agents' shared CARGO_TARGET_DIR and Go build cache, never a project folder or the data folder's secrets).
 func SandboxJSONWith(readPaths, writePaths []string) []byte {
+	return SandboxJSONWithNetwork(readPaths, writePaths, netpolicy.Policy{})
+}
+
+// SandboxJSONWithNetwork is SandboxJSONWith plus the run's Cursor network policy when the mode is open or allowlist
+// (closed and the empty policy omit the field, so the file stays fail-closed at rest).
+func SandboxJSONWithNetwork(readPaths, writePaths []string, p netpolicy.Policy) []byte {
 	v := map[string]any{"readBoundary": "workspace"}
 	if len(readPaths) > 0 {
 		v["additionalReadPaths"] = readPaths
@@ -49,19 +58,27 @@ func SandboxJSONWith(readPaths, writePaths []string) []byte {
 	if len(writePaths) > 0 {
 		v["additionalReadwritePaths"] = writePaths
 	}
+	if p.Mode == netpolicy.Open || p.Mode == netpolicy.Allowlist {
+		v["networkPolicy"] = netpolicy.CursorNetworkPolicy(p)
+	}
 	raw, _ := json.MarshalIndent(v, "", "  ")
 	return append(raw, '\n')
 }
 
-// WriteSandbox rewrites <home>/.cursor/sandbox.json (0600). The SDK reads it whenever it builds a shell's policy, so the
-// host refreshes it before every run: a toolchain installed after the server started (Rust on first use, the Tailwind
-// CLI) becomes readable without a restart.
+// WriteSandbox rewrites <home>/.cursor/sandbox.json (0600) with no network policy (the at-rest file). The SDK reads it
+// whenever it builds a shell's policy, so the host refreshes it before every run: a toolchain installed after the
+// server started (Rust on first use, the Tailwind CLI) becomes readable without a restart.
 func WriteSandbox(home string, readPaths, writePaths []string) error {
+	return WriteSandboxNetwork(home, readPaths, writePaths, netpolicy.Policy{})
+}
+
+// WriteSandboxNetwork is WriteSandbox with the run's network policy in the user file for the duration of CreateAgent.
+func WriteSandboxNetwork(home string, readPaths, writePaths []string, p netpolicy.Policy) error {
 	dir := filepath.Join(home, ".cursor")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "sandbox.json"), SandboxJSONWith(readPaths, writePaths), 0o600)
+	return os.WriteFile(filepath.Join(dir, "sandbox.json"), SandboxJSONWithNetwork(readPaths, writePaths, p), 0o600)
 }
 
 // WriteHome writes <home>/.cursor/hooks.json and sandbox.json (0600) for exe.

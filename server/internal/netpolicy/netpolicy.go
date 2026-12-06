@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"sort"
 	"strings"
@@ -21,7 +22,7 @@ const (
 	// Closed: no network at all; dependencies come in through the host tools. The default.
 	Closed Mode = "closed"
 	// Allowlist: only Hosts (and their subdomains when written as *.example.com), through the sandbox's proxy. The
-	// Cursor SDK sandbox enforces it; Pi has no per-host filter, so its shell stays closed in this mode.
+	// The Cursor SDK sandbox and Pi's host-side egress proxy enforce it (only these hosts).
 	Allowlist Mode = "allowlist"
 	// Open: any host.
 	Open Mode = "open"
@@ -142,6 +143,84 @@ func (p Policy) AllowsFont(family string) bool {
 
 // ShellNetwork reports whether the agent's shell may open connections at all (Allowlist and Open).
 func (p Policy) ShellNetwork() bool { return p.Mode == Allowlist || p.Mode == Open }
+
+// AllowsHost is whether an HTTP(S) host (a name or Host header, with or without a port) is on the allowlist.
+// Open allows any; Closed allows none; Allowlist matches an exact name or a "*.example.com" entry (subdomains only,
+// not the apex). Loopback, link-local and metadata addresses are never allowed (the proxy must not be a way to the
+// host or to cloud metadata).
+func (p Policy) AllowsHost(host string) bool {
+	if p.Mode != Allowlist && p.Mode != Open {
+		return false
+	}
+	h, ok := normalizeHost(host)
+	if !ok {
+		return false
+	}
+	if blockedHost(h) {
+		return false
+	}
+	if p.Mode == Open {
+		return true
+	}
+	for _, pat := range p.Hosts {
+		if pat == h {
+			return true
+		}
+		if strings.HasPrefix(pat, "*.") {
+			suf := pat[1:] // ".example.com"
+			if strings.HasSuffix(h, suf) && len(h) > len(suf) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func normalizeHost(host string) (string, bool) {
+	host = strings.TrimSpace(strings.ToLower(host))
+	if host == "" {
+		return "", false
+	}
+	if strings.HasPrefix(host, "[") {
+		end := strings.IndexByte(host, ']')
+		if end < 0 {
+			return "", false
+		}
+		ip := host[1:end]
+		if blockedHost(ip) {
+			return "", false
+		}
+		return "", false // allowlist entries are names, not raw IPs
+	}
+	if h, _, err := splitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(host, ".")
+	if host == "" || strings.ContainsAny(host, "/ 	") {
+		return "", false
+	}
+	return host, true
+}
+
+func splitHostPort(host string) (string, string, error) {
+	i := strings.LastIndexByte(host, ':')
+	if i <= 0 || strings.Contains(host[i+1:], ":") {
+		return host, "", fmt.Errorf("no port")
+	}
+	return host[:i], host[i+1:], nil
+}
+
+func blockedHost(h string) bool {
+	if h == "localhost" || h == "localhost.localdomain" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || ip.Equal(net.ParseIP("169.254.169.254")) || ip.Equal(net.ParseIP("::ffff:169.254.169.254"))
+}
 
 // The Cursor SDK (1.2.0) merges the network policies of the user-level ~/.cursor/sandbox.json and the per-workspace
 // <workspace>/.cursor/sandbox.json: "deny" as the default wins over "allow", allow lists are joined, and with no

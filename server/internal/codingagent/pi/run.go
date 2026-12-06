@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
+	"github.com/buildytech/vibechat-desktop/server/internal/egressproxy"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
 
@@ -159,7 +162,9 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	}
 	// The agent reaches the provider gateway through a Unix socket made for this run alone, bound into a jail whose
 	// network namespace holds nothing else. No token exists: the socket is the credential, and the agent's shell
-	// (a nested jail, see isolate.ToolShellScript) has neither the socket nor any network.
+	// (a nested jail, see isolate.ToolShellScript) has neither the socket nor, except in open mode, the host network.
+	// In allowlist mode a second Unix socket is the host's filtering CONNECT proxy; the shell talks to it through a
+	// loopback relay and HTTP(S)_PROXY (it still has no other route).
 	gwDir, err := os.MkdirTemp("", "vcgw-")
 	if err != nil {
 		return fmt.Errorf("provider gateway: %w", err)
@@ -200,7 +205,26 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	if err := os.WriteFile(relayPath, relayJS, 0o444); err != nil {
 		return err
 	}
-	toolShell, err := a.toolShell(binDir, []string{jailSockDir, agentDir, sessionDir, binDir}, r.s.net)
+	binds := []isolate.Bind{{Src: gwDir, Dst: jailSockDir},
+		{Src: filepath.Join(agentDir, "settings.json"), Dst: filepath.Join(agentDir, "settings.json")},
+		{Src: filepath.Join(agentDir, "models.json"), Dst: filepath.Join(agentDir, "models.json")}}
+	if r.s.pol.Mode == netpolicy.Allowlist {
+		egressDir := filepath.Join(root, "run", runID+"-egress")
+		if err := os.MkdirAll(egressDir, 0o700); err != nil {
+			return err
+		}
+		defer os.RemoveAll(egressDir)
+		sv, err := egressproxy.ListenUnix(filepath.Join(egressDir, "proxy.sock"), r.s.pol)
+		if err != nil {
+			return fmt.Errorf("allowlist proxy: %w", err)
+		}
+		defer sv.Close()
+		if err := installRelay(egressDir); err != nil {
+			return err
+		}
+		binds = append(binds, isolate.Bind{Src: egressDir, Dst: jailEgressDir})
+	}
+	toolShell, err := a.toolShell(binDir, []string{jailSockDir, agentDir, sessionDir, binDir}, r.s.pol)
 	if err != nil {
 		return err
 	}
@@ -217,13 +241,11 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	in := a.o.Install
 	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID, skillPaths(r.s.cwd, p.SkillPaths))...)
 	full, env, _, err := isolate.Command(argv, isolate.Spec{
-		Dir: r.s.cwd, Writable: append(append([]string{agentDir, sessionDir}, gitRW...), tc.Write...), RequireJail: true, NoNet: !r.s.net,
+		Dir: r.s.cwd, Writable: append(append([]string{agentDir, sessionDir}, gitRW...), tc.Write...), RequireJail: true, NoNet: r.s.pol.Mode != netpolicy.Open,
 		ReadOnly: append(append([]string{in.Dir, filepath.Dir(in.Node), binDir}, gitRO...), rustRO...),
 		// Pi writes its own bookkeeping in the agent folder, but the settings (which shell it starts) and the models
 		// are read-only: the agent cannot take its shell wrapper away.
-		Binds: append([]isolate.Bind{{Src: gwDir, Dst: jailSockDir},
-			{Src: filepath.Join(agentDir, "settings.json"), Dst: filepath.Join(agentDir, "settings.json")},
-			{Src: filepath.Join(agentDir, "models.json"), Dst: filepath.Join(agentDir, "models.json")}}, gitLocked...),
+		Binds: append(binds, gitLocked...),
 		Env: append([]string{
 			"PI_CODING_AGENT_DIR=" + agentDir, "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1",
 			"VIBECHAT_GW_SOCK=" + jailSockDir + "/gw.sock", "VIBECHAT_GW_PORT=" + relayPort,
@@ -411,6 +433,10 @@ const relayPort = "18199"
 // jailSockDir is where the run's gateway socket folder appears in the jail.
 const jailSockDir = "/tmp/vc-gw"
 
+// jailEgressDir is where the host's allowlist proxy socket (and the --proxy-relay binary) appear in the jail. The
+// tool shell must not mask it (it is not the gateway).
+const jailEgressDir = "/tmp/vc-egress"
+
 // gitEnv is the identity of the agent's own git commands in the jail: the host's (gitx), no config of the machine.
 var gitEnv = []string{
 	"GIT_AUTHOR_NAME=VibeChat", "GIT_AUTHOR_EMAIL=vibechat@localhost",
@@ -426,12 +452,20 @@ func shortID(id string) string {
 }
 
 // toolShell writes the wrapper that runs the agent's shell commands in the nested jail and answers its path.
-func (a *Adapter) toolShell(binDir string, mask []string, network bool) (string, error) {
+func (a *Adapter) toolShell(binDir string, mask []string, pol netpolicy.Policy) (string, error) {
 	bash, err := isolate.ResolveBash()
 	if err != nil {
 		return "", fmt.Errorf("the agent's shell: %w", err)
 	}
-	script, err := isolate.ToolShellScriptNet(isolate.BwrapPath(), bash, mask, network, "VIBECHAT_GW_SOCK", "VIBECHAT_GW_PORT", "PI_CODING_AGENT_DIR")
+	var script string
+	if pol.Mode == netpolicy.Allowlist {
+		script, err = isolate.ToolShellScriptProxy(isolate.BwrapPath(), bash, mask, false,
+			jailEgressDir+"/proxy.sock", jailEgressDir+"/relay", egressproxy.RelayListen,
+			"VIBECHAT_GW_SOCK", "VIBECHAT_GW_PORT", "PI_CODING_AGENT_DIR")
+	} else {
+		script, err = isolate.ToolShellScriptNet(isolate.BwrapPath(), bash, mask, pol.Mode == netpolicy.Open,
+			"VIBECHAT_GW_SOCK", "VIBECHAT_GW_PORT", "PI_CODING_AGENT_DIR")
+	}
 	if err != nil {
 		return "", err
 	}
@@ -440,4 +474,32 @@ func (a *Adapter) toolShell(binDir string, mask []string, network bool) (string,
 		return "", err
 	}
 	return p, nil
+}
+
+// installRelay copies this server binary into dir as "relay" so the tool shell can start --proxy-relay on a path that
+// is visible inside the jail (the data folder is hidden; /tmp is a tmpfs).
+func installRelay(dir string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("allowlist proxy: this executable: %w", err)
+	}
+	in, err := os.Open(exe)
+	if err != nil {
+		return fmt.Errorf("allowlist proxy: %w", err)
+	}
+	defer in.Close()
+	dst := filepath.Join(dir, "relay")
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o555)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(dst)
+		return fmt.Errorf("allowlist proxy: relay binary: %w", err)
+	}
+	return nil
 }

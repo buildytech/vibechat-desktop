@@ -134,7 +134,7 @@ func (a *Adapter) Open(ctx context.Context, req codingagent.OpenRequest) (coding
 	if err != nil {
 		return nil, &codingagent.OpenError{Phase: codingagent.PhaseModel, Err: err}
 	}
-	id, err := a.r.EnsureAgent(ctx, req.Resume, req.Cwd, model)
+	id, err := a.r.EnsureAgent(ctx, req.Resume, req.Cwd, model, req.Network)
 	if err != nil {
 		return nil, &codingagent.OpenError{Phase: codingagent.PhaseSession, Err: err}
 	}

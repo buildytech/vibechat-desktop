@@ -20,7 +20,9 @@ import (
 // (ToolShellScript) that puts every command in a second, nested bubblewrap jail: a network namespace with nothing in it
 // (no gateway, no provider, no internet), its own PID namespace and /proc (the agent process and its environment are
 // not visible), and tmpfs over the folders the command must not see (the gateway socket, the agent's own folders).
-// The project folder and everything else the agent may write stays as it is.
+// The project folder and everything else the agent may write stays as it is. In allowlist mode the jail still has no
+// route of its own; a loopback relay in the wrapper talks to a host-side filtering proxy through a Unix socket bound
+// into the jail (not masked).
 
 // BwrapPath is the bubblewrap binary in use ("" when the jail is not usable here).
 func BwrapPath() string {
@@ -42,15 +44,43 @@ func ToolShellScript(bwrapPath, bashPath string, mask []string, unsetenv ...stri
 // ToolShellScriptNet is ToolShellScript with the network as the project's setting says (ADR 0015): network=true keeps
 // the outer jail's network (a project whose network mode is open); false gives the shell no network at all.
 func ToolShellScriptNet(bwrapPath, bashPath string, mask []string, network bool, unsetenv ...string) (string, error) {
+	return ToolShellScriptProxy(bwrapPath, bashPath, mask, network, "", "", "", unsetenv...)
+}
+
+// ToolShellScriptProxy is ToolShellScriptNet with an optional host-side allowlist proxy: proxySock is the Unix socket
+// (visible inside the jail, not in mask), relayExe is this server (`--proxy-relay`), and relayListen is the loopback
+// address the relay binds inside the jail (HTTP_PROXY / HTTPS_PROXY). The nested jail still uses --unshare-net, so a
+// command that does not go through the proxy has no egress.
+func ToolShellScriptProxy(bwrapPath, bashPath string, mask []string, network bool, proxySock, relayExe, relayListen string, unsetenv ...string) (string, error) {
 	for _, p := range append([]string{bwrapPath, bashPath}, mask...) {
 		if !filepath.IsAbs(p) || strings.ContainsAny(p, "\n\x00") {
 			return "", fmt.Errorf("tool shell: %q is not an absolute path", p)
 		}
 	}
+	if (proxySock == "") != (relayExe == "") || (proxySock == "") != (relayListen == "") {
+		return "", errors.New("tool shell: proxy socket, relay executable and listen address must all be set")
+	}
+	if network && proxySock != "" {
+		return "", errors.New("tool shell: open network and a proxy cannot be used together")
+	}
+	for _, p := range []string{proxySock, relayExe} {
+		if p == "" {
+			continue
+		}
+		if !filepath.IsAbs(p) || strings.ContainsAny(p, "\n\x00") {
+			return "", fmt.Errorf("tool shell: %q is not an absolute path", p)
+		}
+	}
+	if relayListen != "" && (strings.ContainsAny(relayListen, " \t\n\x00'") || !strings.Contains(relayListen, ":")) {
+		return "", fmt.Errorf("tool shell: %q is not a listen address", relayListen)
+	}
 	var b strings.Builder
-	if network {
+	switch {
+	case network:
 		b.WriteString("#!/bin/sh\n# BuildY VibeChat: the agent's shell runs in a nested jail with no sight of the agent (network open: the project's setting).\n")
-	} else {
+	case proxySock != "":
+		b.WriteString("#!/bin/sh\n# BuildY VibeChat: the agent's shell runs in a nested jail with no network of its own; HTTP(S)_PROXY reaches only the project's allowlisted hosts through the host proxy.\n")
+	default:
 		b.WriteString("#!/bin/sh\n# BuildY VibeChat: the agent's shell runs in a nested jail with no network and no sight of the agent.\n")
 	}
 	if len(unsetenv) > 0 {
@@ -69,7 +99,17 @@ func ToolShellScriptNet(bwrapPath, bashPath string, mask []string, network bool,
 	for _, m := range mask {
 		b.WriteString(" --tmpfs " + shq(m))
 	}
-	b.WriteString(" --chdir \"$PWD\" -- " + shq(bashPath) + " \"$@\"\n")
+	if proxySock != "" {
+		inner := shq(relayExe) + " --proxy-relay " + shq(proxySock) + " " + shq(relayListen) + " &\n" +
+			"sleep 0.2\n" +
+			"export http_proxy=http://" + relayListen + " https_proxy=http://" + relayListen +
+			" HTTP_PROXY=http://" + relayListen + " HTTPS_PROXY=http://" + relayListen + " ALL_PROXY=http://" + relayListen + "\n" +
+			"unset NO_PROXY no_proxy\n" +
+			"exec " + shq(bashPath) + " \"$@\"\n"
+		b.WriteString(" --chdir \"$PWD\" -- /bin/sh -c " + shq(inner) + " sh \"$@\"\n")
+	} else {
+		b.WriteString(" --chdir \"$PWD\" -- " + shq(bashPath) + " \"$@\"\n")
+	}
 	return b.String(), nil
 }
 

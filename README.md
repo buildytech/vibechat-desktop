@@ -393,7 +393,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0012](docs/adr/0012-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
 - [ADR 0014](docs/adr/0014-harness.md): the project Harness section (superseded by [0016](docs/adr/0016-harness-mapping-without-the-section.md)).
 - [ADR 0016](docs/adr/0016-harness-mapping-without-the-section.md): the project's agent instructions without a Harness section: host notes as `.buildy/host-notes.md` in the project tree, Pi mapping (always-apply rules in front of the message, glob rules as skills, `--no-skills` with explicit `--skill`), AGENTS.md over CLAUDE.md, no system prompt from the host.
-- [ADR 0015](docs/adr/0015-network-and-tools.md): Network & tools, a project setting: the agent shell's network (closed by default, allowlist, open) through the Cursor SDK's per-workspace sandbox.json and Pi's jail, and host-side install tools (`ui8kit add`, `bun add` of allowlisted packages, @fontsource fonts) the agent asks for with `sh .vibechat/install.sh`.
+- [ADR 0015](docs/adr/0015-network-and-tools.md): Network & tools, a project setting: the agent shell's network (closed by default, allowlist, open) through the Cursor SDK's per-workspace sandbox.json and Pi's jail (host egress proxy in allowlist mode), and host-side install tools (`ui8kit add`, `bun add` of allowlisted packages, @fontsource fonts) the agent asks for with `sh .vibechat/install.sh`.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License

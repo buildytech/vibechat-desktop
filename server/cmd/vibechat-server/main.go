@@ -20,6 +20,7 @@
 //	vibechat-server --check-key  ask Cursor whether the stored key works (no key printed)
 //	vibechat-server --version
 //	vibechat-server --hook <ev>  the agent's permission hook (stdin JSON → stdout JSON)
+//	vibechat-server --proxy-relay <unix> <listen>  TCP-to-Unix relay inside Pi's allowlist tool shell
 package main
 
 import (
@@ -32,6 +33,7 @@ import (
 
 	"github.com/buildytech/vibechat-desktop/internal/appid"
 	"github.com/buildytech/vibechat-desktop/protocol/auth"
+	"github.com/buildytech/vibechat-desktop/server/internal/egressproxy"
 	"github.com/buildytech/vibechat-desktop/server/internal/hostwire"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 	"github.com/buildytech/vibechat-desktop/server/internal/secrets"
@@ -63,6 +65,13 @@ func serverPaths(getenv func(string) string) paths {
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "--proxy-relay" {
+		if len(os.Args) != 4 {
+			fmt.Fprintln(os.Stderr, "usage: vibechat-server --proxy-relay <unix> <listen>")
+			os.Exit(2)
+		}
+		os.Exit(egressproxy.RelayMain(os.Args[2], os.Args[3]))
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--hook" {
 		in, _ := io.ReadAll(io.LimitReader(os.Stdin, 4<<20))
 		_, _ = os.Stdout.Write(sandbox.RunHook(os.Args[2], in, os.Getenv))
