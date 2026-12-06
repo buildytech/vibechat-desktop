@@ -20,6 +20,7 @@ import (
 
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 	"github.com/buildytech/vibechat-desktop/server/internal/providergw"
 )
 
@@ -242,7 +243,7 @@ func (a *Adapter) Open(_ context.Context, req codingagent.OpenRequest) (codingag
 	if err != nil {
 		return nil, &codingagent.OpenError{Phase: codingagent.PhaseSession, Err: err}
 	}
-	return &session{a: a, handle: handle, model: m, cwd: cwd}, nil
+	return &session{a: a, handle: handle, model: m, cwd: cwd, net: req.Network.Mode == netpolicy.Open}, nil
 }
 
 func clipID(s string) string {
@@ -263,6 +264,8 @@ type session struct {
 	handle string
 	model  ModelEntry
 	cwd    string
+	// net: the project's network mode is open (ADR 0015); otherwise the jail and the shell have no network.
+	net bool
 }
 
 func (s *session) Handle() string { return s.handle }

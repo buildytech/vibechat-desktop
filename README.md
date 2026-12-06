@@ -391,6 +391,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0011](docs/adr/0011-agent-toolchain.md): the agent's offline toolchain (cargo, go, make, rg, Tailwind) in its sandbox, and the CSS step before the preview build.
 - [ADR 0012](docs/adr/0012-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
 - [ADR 0014](docs/adr/0014-harness.md): the project harness (Studio Harness section): agent instruction files at three levels (repo, private, system), the host notes as an editable file, one source mapped onto the Cursor SDK and Pi (rules as Pi skills, always rules in its system prompt).
+- [ADR 0015](docs/adr/0015-network-and-tools.md): Network & tools, a project setting: the agent shell's network (closed by default, allowlist, open) through the Cursor SDK's per-workspace sandbox.json and Pi's jail, and host-side install tools (`ui8kit add`, `bun add` of allowlisted packages, @fontsource fonts) the agent asks for with `sh .vibechat/install.sh`.
 - [Pilot SLO targets](docs/slo.md).
 
 ## License

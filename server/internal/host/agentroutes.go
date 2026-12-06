@@ -298,6 +298,11 @@ func (h *Host) prompt(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	cwd := h.sessionDir(p, s)
+	// The project's network for this run (ADR 0015): the workspace sandbox.json and the install helper.
+	if _, err := h.prepareRunNetwork(r.Context(), p, cwd); err != nil {
+		WriteError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err := ad.CheckWorkspace(cwd); err != nil {
 		WriteError(w, http.StatusConflict, err.Error())
 		return
@@ -369,7 +374,11 @@ func (h *Host) runPrompt(ctx context.Context, p store.Project, s *store.Session,
 	// A Cargo app's preview is outside the agent's reach: its status and log are files in the work folder (agentpreview.go).
 	stopReport := h.keepPreviewReport(p, h.sessionDir(p, *s))
 	defer stopReport()
-	sess, err := ad.Open(ctx, codingagent.OpenRequest{Resume: s.AgentID, Cwd: h.sessionDir(p, *s), ModelID: body.ModelID, ModelParams: body.ModelParams})
+	// Network & tools (network.go, ADR 0015): the agent's install requests are answered while the run goes on.
+	pol := h.opts.Store.Network(p.ID)
+	stopInstall := onceFunc(h.keepInstallRequests(p, ad.Runtime(), h.sessionDir(p, *s), pol))
+	defer stopInstall()
+	sess, err := ad.Open(ctx, codingagent.OpenRequest{Resume: s.AgentID, Cwd: h.sessionDir(p, *s), ModelID: body.ModelID, ModelParams: body.ModelParams, Network: pol})
 	if err != nil {
 		var oe *codingagent.OpenError
 		if errors.As(err, &oe) && oe.Phase == codingagent.PhaseModel {
@@ -406,6 +415,7 @@ func (h *Host) runPrompt(ctx context.Context, p store.Project, s *store.Session,
 		ccancel()
 	}
 	res, sendErr := run.Wait()
+	stopInstall() // no install may change the work folder while the host commits it
 	lctx, lcancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer lcancel()
 	changed, landErr := h.landRun(lctx, p, *s, body.Text)

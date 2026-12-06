@@ -127,7 +127,7 @@ func TestAgentGetsTheNoteAndTheLiveReport(t *testing.T) {
 	if code, _ := prompt(t, e, m, s2["session"].(map[string]any)["id"].(string), "alpha"); code != 200 {
 		t.Fatal(code)
 	}
-	if last := e.agent.prompts[len(e.agent.prompts)-1]; !strings.HasPrefix(last, "[VibeChat host note] Your sandbox has no network") ||
+	if last := e.agent.prompts[len(e.agent.prompts)-1]; !strings.HasPrefix(last, "[VibeChat host note] Network: your shell has no network") ||
 		!strings.HasSuffix(last, "\n\nalpha") || strings.Contains(last, "preview") {
 		t.Fatalf("plain prompt: %q", last)
 	}
@@ -222,10 +222,10 @@ func TestCargoAgentGetsTheToolchainNote(t *testing.T) {
 	}
 	got := e.host.promptFor(proj, "hello")
 	if !strings.HasPrefix(got, "[VibeChat host note] This project's preview runs `cargo run` through the server's cargo-dev") ||
-		!strings.Contains(got, "Your sandbox has no network") || !strings.HasSuffix(got, "\n\nhello") {
+		!strings.Contains(got, "Network: your shell has no network") || !strings.HasSuffix(got, "\n\nhello") {
 		t.Fatalf("prompt: %q", got)
 	}
-	for _, want := range []string{"no network", "do not search the disk", "cargo", "scripts/css.sh", "CSS step"} {
+	for _, want := range []string{"needs no network", "do not search the disk", "cargo", "scripts/css.sh", "CSS step"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("toolchain note lacks %q: %q", want, got)
 		}
@@ -257,7 +257,7 @@ func TestGoAgentGetsTheLayoutToolchainNote(t *testing.T) {
 	}
 	lproj, _ := e.host.opts.Store.Project(lid)
 	got := e.host.toolchainNote(lproj)
-	for _, want := range []string{"no network", "go build -o site .", "go run . dev --preset", "storage/app", "scripts/css.sh", "ui8px 0.5.0"} {
+	for _, want := range []string{"needs no network", "go build -o site .", "go run . dev --preset", "storage/app", "scripts/css.sh", "ui8px 0.5.0"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("root main.go note lacks %q: %q", want, got)
 		}

@@ -348,7 +348,9 @@ func (t Toolchain) NoteWith(cargoProject, goProject, cssStep, ui8Step bool, hasM
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("[VibeChat host note] Your shell has no network and needs none; do not ask for network or other approvals, " +
+	// The shell's network is the project's setting (ADR 0015) and has a note of its own (netpolicy.Note); this toolchain
+	// works offline either way.
+	b.WriteString("[VibeChat host note] Your toolchain works offline and needs no network; do not ask for approvals, " +
 		"and do not search the disk for tools. On PATH: " + strings.Join(have, "; ") + ". ")
 	switch {
 	case cargoProject && hasMake:

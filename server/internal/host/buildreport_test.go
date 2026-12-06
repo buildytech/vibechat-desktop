@@ -160,7 +160,7 @@ func TestNoNoteWithoutADevServer(t *testing.T) {
 	if code, _ := prompt(t, e, pid, s["session"].(map[string]any)["id"].(string), "peek"); code != 200 {
 		t.Fatal(code)
 	}
-	if got := e.agent.prompts[0]; !strings.HasPrefix(got, "[VibeChat host note] Your sandbox has no network") || !strings.HasSuffix(got, "\n\npeek") ||
+	if got := e.agent.prompts[0]; !strings.HasPrefix(got, "[VibeChat host note] Network: your shell has no network") || !strings.HasSuffix(got, "\n\npeek") ||
 		strings.Contains(got, "preview-status") || e.agent.peeked[".vibechat/preview-status.json"] != "" {
 		t.Fatalf("prompt %q, files %q", e.agent.prompts[0], e.agent.peeked)
 	}

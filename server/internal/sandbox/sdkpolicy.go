@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 )
 
 // ShellPolicy is the cursorsandbox policy the Cursor SDK (cursor-sdk-bridge 1.2.0, @cursor/sdk 1.2.0) builds for one
@@ -75,10 +77,23 @@ func ShellPolicy(home, cwd string, sandboxJSON []byte, rg, scratch string) ([]by
 	if scratch != "" {
 		rw = append(rw, scratch)
 	}
-	return json.Marshal(map[string]any{"sandbox": map[string]any{
+	out := map[string]any{"sandbox": map[string]any{
 		"type": "workspace_readwrite", "cwd": cwd, "readBoundary": sb.ReadBoundary, "hardcodedReadPaths": read,
 		"networkAccess": sb.NetworkAccess, "additionalReadwritePaths": rw, "disableTmpWrite": false,
-	}})
+	}}
+	// The project's network (ADR 0015): the host's per-workspace sandbox.json in cwd, as the helper takes it (a
+	// top-level networkPolicy beside the sandbox, networkAccess on; the helper's proxy enforces an allow list).
+	if raw, err := os.ReadFile(filepath.Join(cwd, workspaceSandbox)); err == nil {
+		if mode, ok := netpolicy.ParseRepoSandbox(raw); ok && mode != netpolicy.Closed {
+			var rs netpolicy.RepoSandbox
+			if json.Unmarshal(raw, &rs) == nil {
+				out["sandbox"].(map[string]any)["networkAccess"] = true
+				out["networkPolicy"] = rs.NetworkPolicy
+				out["networkPolicyStrict"] = false
+			}
+		}
+	}
+	return json.Marshal(out)
 }
 
 // The SDK's built-in Linux read allowlist (HARDCODED_ALLOWED_READ_PATHS of @cursor/sdk 1.2.0).

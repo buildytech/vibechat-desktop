@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 )
 
 // Decision is a permission hook's answer.
@@ -18,7 +20,15 @@ type Decision struct {
 func allow() Decision { return Decision{Permission: "allow"} }
 
 func deny(why string) Decision {
-	return Decision{Permission: "deny", UserMessage: why, AgentMessage: "Blocked by the VibeChat host: " + why + ". Stay inside the project folder; the network is closed."}
+	return Decision{Permission: "deny", UserMessage: why, AgentMessage: "Blocked by the VibeChat host: " + why + ". Stay inside the project folder."}
+}
+
+// denyNet answers a network command in a project whose network is closed.
+func denyNet() Decision {
+	d := deny("network commands are blocked")
+	d.AgentMessage = "Blocked by the VibeChat host: this project's network is closed. Install dependencies with `sh " +
+		netpolicy.InstallScript + "` (ui8kit add, bun add, font), as the host note says."
+	return d
 }
 
 // HookInput is the part of a hook's stdin the host reads.
@@ -57,7 +67,7 @@ func Decide(event string, in HookInput, root string) Decision {
 	case "beforeMCPExecution":
 		return deny("MCP tools are off in VibeChat")
 	case "beforeShellExecution":
-		return shellDecision(in.Command)
+		return shellDecision(in.Command, netOpen(rootReal))
 	case "preToolUse":
 		return toolDecision(in, rootReal)
 	}
@@ -69,9 +79,13 @@ var netCommand = regexp.MustCompile(`(^|[\s;|&(])(curl|wget|nc|ncat|ssh|scp|sftp
 // configPath matches the agent-boundary files in the workspace (see projectOverrides).
 var configPath = regexp.MustCompile(`\.cursor[/\\](hooks|sandbox|cli|permissions|mcp)\.json|\.claude[/\\]settings|\.git[/\\]hooks`)
 
-func shellDecision(cmd string) Decision {
-	if netCommand.MatchString(cmd) {
-		return deny("network commands are blocked")
+// netOpen reports a workspace whose host sandbox.json opens the network (allowlist or open): network commands are
+// then the sandbox's to filter (its proxy enforces the allowlist), not the hook's.
+func netOpen(root string) bool { return WorkspaceMode(root) != netpolicy.Closed }
+
+func shellDecision(cmd string, network bool) Decision {
+	if !network && netCommand.MatchString(cmd) {
+		return denyNet()
 	}
 	if configPath.MatchString(cmd) {
 		return deny("the agent's own config is read-only")
@@ -91,7 +105,7 @@ func toolDecision(in HookInput, root string) Decision {
 	_ = json.Unmarshal(in.ToolInput, &input)
 	if strings.EqualFold(name, "Shell") {
 		cmd, _ := input["command"].(string)
-		if d := shellDecision(cmd); d.Permission == "deny" {
+		if d := shellDecision(cmd, netOpen(root)); d.Permission == "deny" {
 			return d
 		}
 		if wd, _ := input["working_directory"].(string); wd != "" && !Inside(root, resolve(root, wd)) {

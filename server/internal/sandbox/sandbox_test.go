@@ -108,7 +108,8 @@ func TestSandboxJSONKeepsNetworkClosed(t *testing.T) {
 	if err := json.Unmarshal(SandboxJSON([]string{"/proc"}), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v["readBoundary"] != "workspace" || v["networkAccess"] != false || v["additionalReadPaths"].([]any)[0] != "/proc" {
+	// ADR 0015: no network field at all; the per-workspace file decides and the SDK denies without one.
+	if _, ok := v["networkAccess"]; ok || v["readBoundary"] != "workspace" || v["additionalReadPaths"].([]any)[0] != "/proc" {
 		t.Fatal(v)
 	}
 	if _, ok := v["networkPolicy"]; ok {
@@ -149,8 +150,11 @@ func TestSandboxJSONWithWritePaths(t *testing.T) {
 	if err := json.Unmarshal(SandboxJSONWith([]string{"/usr/include"}, []string{"/cache/agent-target"}), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v["networkAccess"] != false || v["readBoundary"] != "workspace" {
+	if _, ok := v["networkAccess"]; ok || v["readBoundary"] != "workspace" {
 		t.Fatalf("network or read boundary loosened: %v", v)
+	}
+	if _, ok := v["networkPolicy"]; ok {
+		t.Fatalf("network policy in the user-level file: %v", v)
 	}
 	if rw, _ := v["additionalReadwritePaths"].([]any); len(rw) != 1 || rw[0] != "/cache/agent-target" {
 		t.Fatalf("write paths: %v", v)

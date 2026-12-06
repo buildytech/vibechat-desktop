@@ -127,6 +127,7 @@ func New(opts Options) *Host {
 	h.registerAgent()
 	h.registerPreview()
 	h.registerPreviewData()
+	h.registerNetwork()
 	return h
 }
 

@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 )
 
 // Runtime ids (also the "runtime" of the seam: sessions, credentials slots, agent capabilities).
@@ -152,6 +154,10 @@ type OpenRequest struct {
 	// ModelID and ModelParams are what the Studio picked.
 	ModelID     string
 	ModelParams []ModelParam
+	// Network is the project's Network & tools setting (ADR 0015). The Cursor SDK takes it from the per-workspace
+	// sandbox.json the host writes before the run; Pi gives its jail the network only in open mode (it has no per-host
+	// filter, so allowlist stays closed there).
+	Network netpolicy.Policy
 }
 
 // Result is what a finished run left: the host stores the text and shows the tool count, usage and the error.

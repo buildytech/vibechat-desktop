@@ -13,6 +13,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/bridge"
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent/cursor"
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
@@ -29,6 +30,7 @@ type fakeAgent struct {
 	// unsandboxed: agents run without the SDK sandbox (the Windows host).
 	unsandboxed bool
 	cwds        []string
+	nets        []netpolicy.Policy // the network of each Open
 	cancelled   []string
 	// prompts are the texts the agent got; peeked holds what a "peek" run read from the work folder.
 	prompts []string
@@ -102,6 +104,7 @@ func (f *fakeAgent) Open(_ context.Context, req codingagent.OpenRequest) (coding
 	}
 	f.mu.Lock()
 	f.cwds = append(f.cwds, req.Cwd)
+	f.nets = append(f.nets, req.Network)
 	f.mu.Unlock()
 	h := req.Resume
 	if h == "" {

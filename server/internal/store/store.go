@@ -165,6 +165,7 @@ func (s *Store) DeleteProject(id string) error {
 		ss = append(ss, x)
 	}
 	s.st.Projects, s.st.Sessions = ps, ss
+	s.dropNetwork(id)
 	return s.save()
 }
 

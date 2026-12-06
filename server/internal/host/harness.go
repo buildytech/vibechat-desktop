@@ -53,10 +53,21 @@ func (h *Host) notesSource(p store.Project) (text string, isDefault bool) {
 	return harness.DefaultNotes(h.notesKind(p)), true
 }
 
-// hostNotes is the rendered notes text the agent gets (no trailing blank line).
+// hostNotes is the rendered notes text the agent gets (no trailing blank line), for the default runtime in the project
+// folder.
 func (h *Host) hostNotes(p store.Project) string {
+	rt := ""
+	if h.opts.Agents != nil {
+		rt = h.opts.Agents.Default()
+	}
+	return h.hostNotesFor(p, rt, p.Path)
+}
+
+// hostNotesFor is hostNotes for one runtime and work folder: {{network}} depends on both (network.go).
+func (h *Host) hostNotesFor(p store.Project, runtime, dir string) string {
 	src, _ := h.notesSource(p)
-	return harness.RenderNotes(src, h.notesKind(p), harness.NotesVars{Toolchain: h.toolchainNote(p), SeedData: h.dataNoteFor(p)})
+	return harness.RenderNotes(src, h.notesKind(p), harness.NotesVars{Toolchain: h.toolchainNote(p), SeedData: h.dataNoteFor(p),
+		Network: h.networkNote(h.opts.Store.Network(p.ID), runtime, dir)})
 }
 
 // projectHarnessFiles are the harness files in dir (the project folder or a chat's worktree): the defaults, every rule
@@ -177,10 +188,9 @@ func entryOf(f harness.File, plans []harness.Plan, notesDefault bool) harnessEnt
 }
 
 func (h *Host) harnessPlans(p store.Project, files []harness.File) []harness.Plan {
-	notes := h.hostNotes(p)
 	var out []harness.Plan
 	for _, rt := range harness.Runtimes {
-		out = append(out, harness.Build(rt, files, notes))
+		out = append(out, harness.Build(rt, files, h.hostNotesFor(p, rt, p.Path)))
 	}
 	return out
 }
@@ -663,7 +673,7 @@ func (h *Host) harnessPlan(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	files, _ := h.harnessFiles(p, p.Path)
-	pl := harness.Build(rt, files, h.hostNotes(p))
+	pl := harness.Build(rt, files, h.hostNotesFor(p, rt, p.Path))
 	gen := make([]map[string]any, 0, len(pl.Files))
 	for _, g := range pl.Files {
 		gen = append(gen, map[string]any{"path": g.Path, "bytes": len(g.Content)})
@@ -689,7 +699,7 @@ func (h *Host) prepareHarness(p store.Project, dir, runtime, text string) (codin
 		}
 	}
 	files, _ := h.harnessFiles(p, dir)
-	pl := harness.Build(runtime, files, h.hostNotes(p))
+	pl := harness.Build(runtime, files, h.hostNotesFor(p, runtime, dir))
 	if err := writeGenerated(dir, pl.Files); err != nil {
 		return codingagent.Prompt{}, err
 	}

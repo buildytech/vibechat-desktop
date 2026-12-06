@@ -203,7 +203,7 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	if err := os.WriteFile(relayPath, relayJS, 0o444); err != nil {
 		return err
 	}
-	toolShell, err := a.toolShell(binDir, []string{jailSockDir, agentDir, sessionDir, binDir})
+	toolShell, err := a.toolShell(binDir, []string{jailSockDir, agentDir, sessionDir, binDir}, r.s.net)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	in := a.o.Install
 	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID, skillPaths(r.s.cwd, p.SkillPaths), appendFile)...)
 	full, env, _, err := isolate.Command(argv, isolate.Spec{
-		Dir: r.s.cwd, Writable: append(append([]string{agentDir, sessionDir}, gitRW...), tc.Write...), RequireJail: true, NoNet: true,
+		Dir: r.s.cwd, Writable: append(append([]string{agentDir, sessionDir}, gitRW...), tc.Write...), RequireJail: true, NoNet: !r.s.net,
 		ReadOnly: append(append([]string{in.Dir, filepath.Dir(in.Node), binDir}, gitRO...), rustRO...),
 		// Pi writes its own bookkeeping in the agent folder, but the settings (which shell it starts) and the models
 		// are read-only: the agent cannot take its shell wrapper away.
@@ -437,12 +437,12 @@ func shortID(id string) string {
 }
 
 // toolShell writes the wrapper that runs the agent's shell commands in the nested jail and answers its path.
-func (a *Adapter) toolShell(binDir string, mask []string) (string, error) {
+func (a *Adapter) toolShell(binDir string, mask []string, network bool) (string, error) {
 	bash, err := isolate.ResolveBash()
 	if err != nil {
 		return "", fmt.Errorf("the agent's shell: %w", err)
 	}
-	script, err := isolate.ToolShellScript(isolate.BwrapPath(), bash, mask, "VIBECHAT_GW_SOCK", "VIBECHAT_GW_PORT", "PI_CODING_AGENT_DIR")
+	script, err := isolate.ToolShellScriptNet(isolate.BwrapPath(), bash, mask, network, "VIBECHAT_GW_SOCK", "VIBECHAT_GW_PORT", "PI_CODING_AGENT_DIR")
 	if err != nil {
 		return "", err
 	}

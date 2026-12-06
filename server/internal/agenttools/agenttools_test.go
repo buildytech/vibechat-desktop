@@ -112,7 +112,7 @@ func TestAgentToolchain(t *testing.T) {
 func TestNote(t *testing.T) {
 	tc := Toolchain{Cargo: true, Tailwind: "/x/tailwindcss-4.3.5"}
 	n := tc.Note(true, false, true, true, true, "")
-	for _, want := range []string{"[VibeChat host note]", "no network", "do not ask for network", "cargo", "make", "rg",
+	for _, want := range []string{"[VibeChat host note]", "needs no network", "do not ask for approvals", "cargo", "make", "rg",
 		"Tailwind 4.3.5", "make check", "pipefail", "scripts/css.sh", "build.log"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("note lacks %q:\n%s", want, n)
@@ -132,7 +132,7 @@ func TestNote(t *testing.T) {
 func TestNoteGoLayouts(t *testing.T) {
 	tc := Toolchain{Go: true, Tailwind: "/x/tailwindcss-4.3.5"}
 	root := tc.Note(false, true, true, true, true, ".")
-	for _, want := range []string{"[VibeChat host note]", "no network", "go", "go vet", "go build -o site .",
+	for _, want := range []string{"[VibeChat host note]", "needs no network", "go", "go vet", "go build -o site .",
 		"go run . dev --preset", "--port", "storage/app", "not `./cmd/site`", "scripts/css.sh"} {
 		if !strings.Contains(root, want) {
 			t.Errorf("root main.go note lacks %q:\n%s", want, root)

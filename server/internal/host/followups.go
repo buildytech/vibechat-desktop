@@ -159,6 +159,9 @@ func (h *Host) deliverOne(projectID, sid string, f store.FollowUp) (string, map[
 	if !ad.HasCredential() {
 		return bad(noCredential(ad).Error())
 	}
+	if _, err := h.prepareRunNetwork(ctx, p, h.sessionDir(p, s)); err != nil {
+		return bad(err.Error())
+	}
 	if err := ad.CheckWorkspace(h.sessionDir(p, s)); err != nil {
 		return bad(err.Error())
 	}

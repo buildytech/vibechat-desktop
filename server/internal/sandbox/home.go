@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
 )
 
 // HookEvents are the hook events the host installs. preToolUse sees every tool (Shell and MCP included), so the
@@ -28,7 +30,10 @@ func HookCommand(exe, event string) string {
 }
 
 // SandboxJSON is the user-level sandbox.json: shell reads limited to the workspace (plus the SDK's system runtime
-// paths and readPaths), network closed. readPaths are the tool runtimes the agent's shell needs: the folders of bun
+// paths and readPaths). It carries no network policy: the network of a run is the project's (netpolicy, ADR 0015), in
+// the per-workspace .cursor/sandbox.json the host writes before every run (WriteWorkspaceNetwork). The SDK lets a
+// "deny" default win in either file and denies when neither has a network policy, so a workspace without the host's
+// file stays closed. readPaths are the tool runtimes the agent's shell needs: the folders of bun
 // and node and, on Linux, /proc (Bun's JavaScriptCore reads /proc/self/maps; without it bun aborts and `bun run`
 // cannot find package.json). Other processes' /proc entries stay closed: the sandbox may not ptrace-read outside
 // its domain, so e.g. the bridge's environment is not readable.
@@ -37,7 +42,7 @@ func SandboxJSON(readPaths []string) []byte { return SandboxJSONWith(readPaths, 
 // SandboxJSONWith is SandboxJSON plus writePaths: folders outside the workspace the agent's shell may write (ADR 0011:
 // the agents' shared CARGO_TARGET_DIR and Go build cache, never a project folder or the data folder's secrets).
 func SandboxJSONWith(readPaths, writePaths []string) []byte {
-	v := map[string]any{"readBoundary": "workspace", "networkAccess": false}
+	v := map[string]any{"readBoundary": "workspace"}
 	if len(readPaths) > 0 {
 		v["additionalReadPaths"] = readPaths
 	}
@@ -91,14 +96,71 @@ var projectOverrides = []string{
 }
 
 // CheckWorkspace fails when the workspace carries a file that could loosen the boundary. The host runs it before
-// every agent run (fail closed): templates never ship these files, and the hook denies writing them.
+// every agent run (fail closed): templates never ship these files, and the hook denies writing them. The one
+// exception is the host's own per-workspace sandbox.json (WriteWorkspaceNetwork): a regular file that holds the
+// host's marker and nothing but a network policy.
 func CheckWorkspace(root string) error {
 	for _, rel := range projectOverrides {
-		if _, err := os.Lstat(filepath.Join(root, rel)); err == nil {
-			return fmt.Errorf("workspace has %s; remove it to run the agent (it could change the agent's sandbox or hooks)", filepath.ToSlash(rel))
+		st, err := os.Lstat(filepath.Join(root, rel))
+		if err != nil {
+			continue
 		}
+		if rel == workspaceSandbox && st.Mode().IsRegular() {
+			if raw, err := os.ReadFile(filepath.Join(root, rel)); err == nil {
+				if _, ok := netpolicy.ParseRepoSandbox(raw); ok {
+					continue
+				}
+			}
+		}
+		return fmt.Errorf("workspace has %s; remove it to run the agent (it could change the agent's sandbox or hooks)", filepath.ToSlash(rel))
 	}
 	return nil
+}
+
+// workspaceSandbox is the per-workspace sandbox.json of the Cursor SDK.
+var workspaceSandbox = filepath.Join(".cursor", "sandbox.json")
+
+// WriteWorkspaceNetwork writes the project's network policy as root/.cursor/sandbox.json (netpolicy.RepoSandboxJSON)
+// before a run; the SDK reads it for every shell command of an agent working in root. A symlink there is refused.
+// The caller keeps the file out of git (.git/info/exclude).
+func WriteWorkspaceNetwork(root string, p netpolicy.Policy) error {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if st, err := r.Lstat(".cursor"); err == nil && !st.IsDir() {
+		return fmt.Errorf("workspace .cursor is not a folder")
+	}
+	if err := r.MkdirAll(".cursor", 0o755); err != nil {
+		return err
+	}
+	rel := filepath.ToSlash(workspaceSandbox)
+	if st, err := r.Lstat(rel); err == nil && !st.Mode().IsRegular() {
+		return fmt.Errorf("workspace %s is not a regular file", rel)
+	}
+	tmp := rel + ".vibechat-tmp"
+	if err := r.WriteFile(tmp, netpolicy.RepoSandboxJSON(p), 0o644); err != nil {
+		return err
+	}
+	if err := r.Rename(tmp, rel); err != nil {
+		_ = r.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// WorkspaceMode is the network mode of the host's sandbox.json in root; Closed when it is missing or not the host's.
+func WorkspaceMode(root string) netpolicy.Mode {
+	raw, err := os.ReadFile(filepath.Join(root, workspaceSandbox))
+	if err != nil {
+		return netpolicy.Closed
+	}
+	m, ok := netpolicy.ParseRepoSandbox(raw)
+	if !ok {
+		return netpolicy.Closed
+	}
+	return m
 }
 
 // EnsureNode makes `node` resolve on PATH when only Bun is installed (the server container has no Node.js): a

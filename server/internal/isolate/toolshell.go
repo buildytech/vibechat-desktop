@@ -36,13 +36,23 @@ func BwrapPath() string {
 // agent's arguments in the nested jail, masking each folder in mask with an empty tmpfs and dropping the named
 // environment variables.
 func ToolShellScript(bwrapPath, bashPath string, mask []string, unsetenv ...string) (string, error) {
+	return ToolShellScriptNet(bwrapPath, bashPath, mask, false, unsetenv...)
+}
+
+// ToolShellScriptNet is ToolShellScript with the network as the project's setting says (ADR 0015): network=true keeps
+// the outer jail's network (a project whose network mode is open); false gives the shell no network at all.
+func ToolShellScriptNet(bwrapPath, bashPath string, mask []string, network bool, unsetenv ...string) (string, error) {
 	for _, p := range append([]string{bwrapPath, bashPath}, mask...) {
 		if !filepath.IsAbs(p) || strings.ContainsAny(p, "\n\x00") {
 			return "", fmt.Errorf("tool shell: %q is not an absolute path", p)
 		}
 	}
 	var b strings.Builder
-	b.WriteString("#!/bin/sh\n# BuildY VibeChat: the agent's shell runs in a nested jail with no network and no sight of the agent.\n")
+	if network {
+		b.WriteString("#!/bin/sh\n# BuildY VibeChat: the agent's shell runs in a nested jail with no sight of the agent (network open: the project's setting).\n")
+	} else {
+		b.WriteString("#!/bin/sh\n# BuildY VibeChat: the agent's shell runs in a nested jail with no network and no sight of the agent.\n")
+	}
 	if len(unsetenv) > 0 {
 		for _, v := range unsetenv {
 			if !envName.MatchString(v) {
@@ -51,7 +61,11 @@ func ToolShellScript(bwrapPath, bashPath string, mask []string, unsetenv ...stri
 		}
 		b.WriteString("unset " + strings.Join(unsetenv, " ") + "\n")
 	}
-	b.WriteString("exec " + shq(bwrapPath) + " --die-with-parent --unshare-net --unshare-pid --unshare-ipc --unshare-uts --dev-bind / / --proc /proc")
+	unshareNet := " --unshare-net"
+	if network {
+		unshareNet = ""
+	}
+	b.WriteString("exec " + shq(bwrapPath) + " --die-with-parent" + unshareNet + " --unshare-pid --unshare-ipc --unshare-uts --dev-bind / / --proc /proc")
 	for _, m := range mask {
 		b.WriteString(" --tmpfs " + shq(m))
 	}

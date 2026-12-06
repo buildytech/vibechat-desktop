@@ -1,6 +1,7 @@
 <!-- VibeChat host notes: the host puts them in front of every message (Cursor SDK) or appends them to the system prompt (Pi).
 Placeholders the host fills at run time: {{toolchain}} the offline tools it found for this project, {{seed-data}} where the starter's
-demo data lives. Blocks between {{#public-origin}} ... {{/public-origin}} and {{#dev-preview}} ... {{/dev-preview}} are kept only for
+demo data lives, {{network}} the project's network mode and how to install packages, kit components and fonts (Project
+settings, Network & tools). Blocks between {{#public-origin}} ... {{/public-origin}} and {{#dev-preview}} ... {{/dev-preview}} are kept only for
 a project with that kind of preview. Comments like this one are never sent. Delete this file to go back to the default. -->
 
 {{#public-origin}}
@@ -15,4 +16,4 @@ a project with that kind of preview. Comments like this one are never sent. Dele
 
 {{seed-data}}
 
-[VibeChat host note] Your sandbox has no network: npm and other package registries, the UI8Kit registry, CDNs and font services are unreachable, and requests for network access or other approvals are refused, so do not retry installs, downloads or `curl`. The host installs dependencies outside the sandbox: `bun install` runs when the project is created, when a chat's work folder is made and after a run that changed package.json or bun.lock. To add an npm package, put it in package.json with an exact version; the host installs it after this run ends, so code you check in this run cannot use it yet. Registry UI components (`ui8kit add`) and web fonts cannot be fetched from here (`ui8kit add` fails with a misleading "not found"): use the components and fonts that are already in the project, never hand-write a copy of a registry component, and list in your answer what is missing so the person can add it.
+{{network}}

@@ -19,6 +19,8 @@ type NotesKind struct {
 type NotesVars struct {
 	Toolchain string
 	SeedData  string
+	// Network is the project's network and install note (netpolicy.Note: the shell's network mode, the install helper).
+	Network string
 }
 
 var (
@@ -53,6 +55,7 @@ func RenderNotes(text string, k NotesKind, v NotesVars) string {
 	text = keepSections(text, k)
 	text = strings.ReplaceAll(text, "{{toolchain}}", strings.TrimSpace(v.Toolchain))
 	text = strings.ReplaceAll(text, "{{seed-data}}", strings.TrimSpace(v.SeedData))
+	text = strings.ReplaceAll(text, "{{network}}", strings.TrimSpace(v.Network))
 	text = blanks.ReplaceAllString(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n")
 	return strings.TrimSpace(text)
 }

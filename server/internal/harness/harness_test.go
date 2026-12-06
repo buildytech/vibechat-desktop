@@ -230,8 +230,11 @@ func TestNotes(t *testing.T) {
 	if strings.Contains(dev, "cargo-dev") || !strings.Contains(dev, "{{toolchain}}") || strings.Contains(dev, "{{#") {
 		t.Fatalf("default dev notes:\n%s", dev)
 	}
-	got := RenderNotes(dev, NotesKind{DevPreview: true}, NotesVars{Toolchain: "TOOLS\n\n", SeedData: ""})
-	if !strings.HasPrefix(got, oldDevNote+"\n\nTOOLS\n\n[VibeChat host note] Your sandbox has no network") {
+	if !strings.Contains(dev, "{{network}}") {
+		t.Fatalf("the default notes lack the network placeholder:\n%s", dev)
+	}
+	got := RenderNotes(dev, NotesKind{DevPreview: true}, NotesVars{Toolchain: "TOOLS\n\n", SeedData: "", Network: "NET\n\n"})
+	if got != oldDevNote+"\n\nTOOLS\n\nNET" {
 		t.Fatalf("rendered:\n%s", got)
 	}
 	if strings.Contains(got, "<!--") || strings.Contains(got, "{{") || strings.Contains(got, "\n\n\n") {
@@ -241,8 +244,8 @@ func TestNotes(t *testing.T) {
 	if !strings.Contains(pub, "cargo-dev") || strings.Contains(pub, "not from your work folder") {
 		t.Fatalf("public origin:\n%s", pub)
 	}
-	plain := RenderNotes(DefaultNotes(NotesKind{}), NotesKind{}, NotesVars{})
-	if !strings.HasPrefix(plain, "[VibeChat host note] Your sandbox has no network") {
+	plain := RenderNotes(DefaultNotes(NotesKind{}), NotesKind{}, NotesVars{Network: "[VibeChat host note] Network: closed"})
+	if plain != "[VibeChat host note] Network: closed" {
 		t.Fatalf("plain:\n%s", plain)
 	}
 }
