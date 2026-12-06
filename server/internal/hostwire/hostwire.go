@@ -115,7 +115,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 	}
 	h := host.New(host.Options{
 		Seam: seam, Version: appid.Version, Store: st, Agents: agents, Templates: assets.Templates(),
-		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
+		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), HarnessDir: filepath.Join(c.DataDir, "harness"), Log: logf,
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
 		Diagnostics: c.Diagnostics, Updater: c.Updater, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
 	})

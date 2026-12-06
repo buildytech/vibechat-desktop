@@ -95,6 +95,7 @@ on Linux. `vibechat --version` prints the version. Releases are built by CI from
   `.cursor/hooks.json`: fail-closed `preToolUse` / `beforeReadFile` hooks that run the server binary (`vibechat-server --hook`) and
   deny file tools outside the workspace, MCP, network commands, and writes to agent config. A project that carries
   its own `.cursor/{hooks,sandbox,cli,permissions,mcp}.json` or `.claude/settings*.json` is refused before a run.
+- The agent's instructions are the project's harness (ADR 0014): AGENTS.md, rules, skills and the host notes, at repo, private or system level, edited in the Studio's Harness section and mapped by the host onto the runtime of the chat before every run.
 - The agent's network is fully closed. Dependencies are installed by the host (`bun install`) outside the sandbox:
   when a project is created, when a chat's worktree is made, and after a run that changed `package.json`/`bun.lock`.
 - Models: `auto`, Composer 2.5 (and fast), `grok-4.7` (context 256k/500k, effort, fast), Claude Opus 5. Runs stream
@@ -389,6 +390,7 @@ current one, the Go templ e2e with the pinned Go, the agent runtime on the Bun b
 - [ADR 0008](docs/adr/0008-editor-file-operations.md): the Studio editor's file operations (create, rename or move, copy, delete): confinement, the agent-run guard, "Studio edits" commits.
 - [ADR 0011](docs/adr/0011-agent-toolchain.md): the agent's offline toolchain (cargo, go, make, rg, Tailwind) in its sandbox, and the CSS step before the preview build.
 - [ADR 0012](docs/adr/0012-preview-data-reset.md): reset the preview data (backup, wipe, restart so the starter seeds again) for Go and Rust previews.
+- [ADR 0014](docs/adr/0014-harness.md): the project harness (Studio Harness section): agent instruction files at three levels (repo, private, system), the host notes as an editable file, one source mapped onto the Cursor SDK and Pi (rules as Pi skills, always rules in its system prompt).
 - [Pilot SLO targets](docs/slo.md).
 
 ## License

@@ -120,13 +120,15 @@ func TestAgentGetsTheNoteAndTheLiveReport(t *testing.T) {
 	if strings.Contains(string(files), ".vibechat") {
 		t.Fatalf("the report was committed:\n%s", files)
 	}
-	// A project that is not PublicOrigin gets neither the note nor the files.
+	// A project that is not PublicOrigin gets neither the preview note nor the files; the no-network note goes to every
+	// project (the host notes of the harness, ADR 0014).
 	m := mustProject(t, e, "plain")["id"].(string)
 	_, s2 := call(t, e.host, "POST", "/projects/"+m+"/agent/sessions", nil)
 	if code, _ := prompt(t, e, m, s2["session"].(map[string]any)["id"].(string), "alpha"); code != 200 {
 		t.Fatal(code)
 	}
-	if last := e.agent.prompts[len(e.agent.prompts)-1]; last != "alpha" {
+	if last := e.agent.prompts[len(e.agent.prompts)-1]; !strings.HasPrefix(last, "[VibeChat host note] Your sandbox has no network") ||
+		!strings.HasSuffix(last, "\n\nalpha") || strings.Contains(last, "preview") {
 		t.Fatalf("plain prompt: %q", last)
 	}
 }
@@ -219,7 +221,8 @@ func TestCargoAgentGetsTheToolchainNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.host.promptFor(proj, "hello")
-	if !strings.HasPrefix(got, previewAgentNote) || !strings.HasSuffix(got, "\n\nhello") {
+	if !strings.HasPrefix(got, "[VibeChat host note] This project's preview runs `cargo run` through the server's cargo-dev") ||
+		!strings.Contains(got, "Your sandbox has no network") || !strings.HasSuffix(got, "\n\nhello") {
 		t.Fatalf("prompt: %q", got)
 	}
 	for _, want := range []string{"no network", "do not search the disk", "cargo", "scripts/css.sh", "CSS step"} {

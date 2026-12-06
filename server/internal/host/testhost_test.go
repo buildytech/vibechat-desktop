@@ -32,7 +32,9 @@ type fakeAgent struct {
 	cancelled   []string
 	// prompts are the texts the agent got; peeked holds what a "peek" run read from the work folder.
 	prompts []string
-	peeked  map[string]string
+	// full are the whole prompts (the harness's system prompt addition and skill folders included).
+	full   []codingagent.Prompt
+	peeked map[string]string
 	// gates hold the runs of prompts that start with "hold-": the run lasts until the test closes gate(text) or the
 	// host cancels it (a "hold-fail..." run then ends with an error).
 	gates map[string]chan struct{}
@@ -120,6 +122,7 @@ func (s *fakeSession) Start(_ context.Context, sessionID, runID string, p coding
 	text := p.Text
 	s.f.mu.Lock()
 	s.f.prompts = append(s.f.prompts, p.Text)
+	s.f.full = append(s.f.full, p)
 	s.f.mu.Unlock()
 	for strings.HasPrefix(text, "[VibeChat host note]") { // the notes go in front, the user's words follow
 		_, rest, ok := strings.Cut(text, "\n\n")
@@ -228,7 +231,7 @@ func newEnvAgents(t *testing.T, s Seam, worktrees bool, def string, extra []codi
 		t.Fatal(err)
 	}
 	o := Options{Seam: s, Version: "test", Store: st, Agents: reg, Templates: []templates.Profile{miniTemplate},
-		ProjectsDir: filepath.Join(dir, "projects")}
+		ProjectsDir: filepath.Join(dir, "projects"), HarnessDir: filepath.Join(dir, "harness")}
 	if worktrees {
 		o.WorktreesDir = filepath.Join(dir, "worktrees")
 	}

@@ -17,15 +17,46 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
 
-// args is Pi's command line for a run. Nothing project-local is trusted or loaded (extensions, skills, prompt
-// templates, themes, MCP servers, .pi files): they are code or config the workspace could carry, and an extension could
-// open another provider. Pi talks only to the generated "vibechat" provider.
-func args(entry, agentDir, sessionDir, handle, model string) []string {
-	return []string{entry, "--mode", "rpc",
+// args is Pi's command line for a run. Nothing project-local is discovered or trusted (extensions, prompt templates,
+// themes, MCP servers, .pi files, skill folders Pi would find on its own): they are code or config the workspace could
+// carry, and an extension could open another provider. Pi talks only to the generated "vibechat" provider.
+//
+// The harness (host/harness.go) is passed explicitly: --skill for each folder the host chose (the project's
+// .cursor/skills and the rules it turned into skills), --append-system-prompt for the host notes and the always rules
+// (a file in the run's read-only folder). Checked against Pi 1.7.0 (pi.lock.json): --no-skills disables discovery
+// only, explicit --skill paths still load; --append-system-prompt takes text or an existing file and is repeatable.
+func args(entry, agentDir, sessionDir, handle, model string, skills []string, appendFile string) []string {
+	a := []string{entry, "--mode", "rpc",
 		"--agent-dir", agentDir, "--session-dir", sessionDir, "--session-id", handle,
 		"--provider", ProviderID, "--model", model, "--thinking", "off",
 		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp",
 		"--no-approve", "--offline"}
+	for _, s := range skills {
+		a = append(a, "--skill", s)
+	}
+	if appendFile != "" {
+		a = append(a, "--append-system-prompt", appendFile)
+	}
+	return a
+}
+
+// skillPaths keeps the prompt's skill folders that are inside the work folder and exist (the jail shows nothing else).
+func skillPaths(cwd string, in []string) []string {
+	var out []string
+	for _, p := range in {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(cwd, abs)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			continue
+		}
+		if st, err := os.Stat(abs); err == nil && st.IsDir() {
+			out = append(out, abs)
+		}
+	}
+	return out
 }
 
 // Start begins one run: one Pi process in the jail for this prompt.
@@ -186,8 +217,16 @@ func (r *run) drive(ctx context.Context, runID string, p codingagent.Prompt, emi
 	tc := agenttools.Current()
 	rustRO, rustEnv := tc.Read, tc.Env
 
+	// The harness's system prompt addition sits in the read-only folder of the run, next to the relay.
+	appendFile := ""
+	if strings.TrimSpace(p.SystemAppend) != "" {
+		appendFile = filepath.Join(binDir, "system-append.md")
+		if err := os.WriteFile(appendFile, []byte(p.SystemAppend), 0o444); err != nil {
+			return err
+		}
+	}
 	in := a.o.Install
-	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID)...)
+	argv := append([]string{in.Node, "--require", relayPath}, args(in.Entry, agentDir, sessionDir, r.s.handle, r.s.model.ID, skillPaths(r.s.cwd, p.SkillPaths), appendFile)...)
 	full, env, _, err := isolate.Command(argv, isolate.Spec{
 		Dir: r.s.cwd, Writable: append(append([]string{agentDir, sessionDir}, gitRW...), tc.Write...), RequireJail: true, NoNet: true,
 		ReadOnly: append(append([]string{in.Dir, filepath.Dir(in.Node), binDir}, gitRO...), rustRO...),

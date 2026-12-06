@@ -41,20 +41,9 @@ const (
 	previewReportBuildMax = 128 << 10
 )
 
-// previewAgentNote is put in front of the prompt of a PublicOrigin project (the stored message stays what the user typed).
-const previewAgentNote = "[VibeChat host note] This project's preview runs `cargo run` through the server's cargo-dev (it builds, starts the site, " +
-	"and rebuilds when Rust sources or manifests change). The Studio shows it in its own browser window, not in a frame: " +
-	"a \"refused to connect\" or blank frame is expected and says nothing about the site. Do not inspect the server binary, " +
-	"its ports or the host. To check whether the site is up and whether your change was built, read .vibechat/preview-status.json: " +
-	"`build.phase` (idle | building | ready | failed), `build.buildId`, `build.upToDate`, `build.error`; `heartbeatAt` only shows the host is alive. " +
-	"The compiler output of the builds is in .vibechat/build.log and the site's own output in .vibechat/preview.log. Read these files once " +
-	"after a change instead of polling or waiting; they are refreshed every few seconds, read-only, never edit them.\n\n"
-
-// previewAgentNoteDev is the shorter note of a project whose preview is a dev server in the Studio frame (Vite, Go).
-const previewAgentNoteDev = "[VibeChat host note] The preview is built by the host from the project folder, not from your work folder: your changes reach it " +
-	"when this run ends. Its build result is in .vibechat/preview-status.json (`build.phase` idle | building | ready | failed, `build.buildId`, " +
-	"`build.upToDate`, `build.error`; `heartbeatAt` only shows the host is alive) and the compiler output in .vibechat/build.log. " +
-	"Read them once after a change instead of polling or waiting; they are read-only, never edit them.\n\n"
+// The notes in front of the prompt (the preview, the offline toolchain, the seed data, no network) are the host notes
+// file of the harness now: harness/host-notes.default.md is the default, the Studio's Harness section edits it per
+// project (harness.go, ADR 0014).
 
 // hasDevPreview reports a project whose template has a dev server the host can show (and so a build to report).
 func (h *Host) hasDevPreview(p store.Project) bool {
@@ -62,14 +51,11 @@ func (h *Host) hasDevPreview(p store.Project) bool {
 	return ok && len(t.Dev) > 0 && h.opts.Preview != nil
 }
 
-// promptFor is the text the agent gets: the user's message, with a note in front for a project that has a preview.
+// promptFor is the text the agent gets without the rest of the harness: the host notes, then the user's message (the
+// stored message stays what the user typed). A run uses prepareHarness; this is its fallback.
 func (h *Host) promptFor(p store.Project, text string) string {
-	text = h.toolchainNote(p) + h.dataNoteFor(p) + text // the offline toolchain (agenttools); where the seed data lives (previewdata.go)
-	switch {
-	case h.publicOrigin(p):
-		return previewAgentNote + text
-	case h.hasDevPreview(p):
-		return previewAgentNoteDev + text
+	if notes := h.hostNotes(p); notes != "" {
+		return notes + "\n\n" + text
 	}
 	return text
 }
