@@ -251,3 +251,24 @@ func TestRunRootMainServesWithPort(t *testing.T) {
 		t.Fatalf("ready: %+v", ready)
 	}
 }
+
+func TestFingerprintFollowsCSSInputsButNotTheStepOutput(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "main.go", "package main")
+	write(t, dir, "scripts/css.sh", "#!/usr/bin/env bash\nOUT=resources/assets/ui8kit.css\ntrue\n")
+	write(t, dir, "resources/css/brand.css", "a")
+	write(t, dir, "ui8kit.config.json", "{}")
+	write(t, dir, "resources/assets/ui8kit.css", "built")
+	base := Fingerprint(dir)
+	write(t, dir, "resources/assets/ui8kit.css", "built again, longer")
+	if Fingerprint(dir) != base {
+		t.Fatal("the CSS step's output changed the fingerprint")
+	}
+	for _, f := range []string{"resources/css/brand.css", "ui8kit.config.json"} {
+		write(t, dir, f, "changed "+f)
+		if Fingerprint(dir) == base {
+			t.Fatalf("%s did not change the fingerprint", f)
+		}
+		base = Fingerprint(dir)
+	}
+}

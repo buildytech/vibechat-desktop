@@ -54,3 +54,26 @@ func TestRunUsesTheProjectScript(t *testing.T) {
 		t.Fatalf("a failing script: %v %q", err, out.String())
 	}
 }
+
+func TestOutputIsTheScriptsOUTLine(t *testing.T) {
+	dir := t.TempDir()
+	if Output(dir) != "" {
+		t.Fatal("no script, no output")
+	}
+	_ = os.MkdirAll(filepath.Join(dir, "scripts"), 0o755)
+	script := func(body string) { _ = os.WriteFile(filepath.Join(dir, "scripts", "css.sh"), []byte(body), 0o755) }
+	script("#!/usr/bin/env bash\nset -e\nOUT=crates/ui/assets/ui8kit.css\nif x; then OUT=other; fi\n")
+	if got, want := Output(dir), filepath.Join(dir, "crates", "ui", "assets", "ui8kit.css"); got != want {
+		t.Fatalf("output %q, want %q", got, want)
+	}
+	script("OUT=\"resources/assets/ui8kit.css\"\n")
+	if got := Output(dir); !strings.HasSuffix(got, filepath.Join("resources", "assets", "ui8kit.css")) {
+		t.Fatalf("quoted: %q", got)
+	}
+	for _, bad := range []string{"OUT=$HOME/x.css\n", "OUT=../x.css\n", "OUT=/etc/x.css\n", "echo none\n"} {
+		script(bad)
+		if Output(dir) != "" {
+			t.Fatalf("%q must not name an output", bad)
+		}
+	}
+}

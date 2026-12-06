@@ -12,6 +12,8 @@
 //   - the standalone Tailwind CLI, pinned and SHA-256 checked (TailwindVersion), downloaded into the tools cache when
 //     a project with a CSS step (scripts/css.sh) installs, and passed as TAILWIND / TAILWIND_VERSION, which the
 //     starters' scripts/css.sh read before they would download one;
+//   - ui8px (the starters' 8px class gate): the pinned CLI (ui8px.go) is carried by the host binary, unpacked into the
+//     tools cache and checked against its tree digest, and passed as UI8PX; it runs on the shell's `node`;
 //   - Go (PocketBase templ at ./cmd/site, or a root main.go as in fastygo/laravel-starter): the pinned
 //     toolchain read-only, the module cache read-only with GOPROXY=off and GOFLAGS=-mod=mod, a writable
 //     build cache of the agents' own.
@@ -178,6 +180,15 @@ func ensureTailwind(ctx context.Context, cache string, a TailwindAsset, url stri
 	return dst, nil
 }
 
+// UI8PXScript is the starters' ui8px gate, run with bash from the project folder.
+const UI8PXScript = "scripts/ui8px.sh"
+
+// HasUI8PXStep reports a project with the ui8px gate script.
+func HasUI8PXStep(dir string) bool {
+	st, err := os.Stat(filepath.Join(dir, UI8PXScript))
+	return err == nil && st.Mode().IsRegular()
+}
+
 // HasCSSStep reports a project whose CSS is built by its own script (the starters' scripts/css.sh).
 func HasCSSStep(dir string) bool {
 	st, err := os.Stat(filepath.Join(dir, CSSScript))
@@ -209,6 +220,7 @@ type Toolchain struct {
 	Read     []string // folders and files the shell reads (read-only), existing only
 	Write    []string // folders the shell writes (created)
 	Tailwind string   // the CLI's path when it is in the cache, else ""
+	UI8PX    string   // the ui8px entry file when it is unpacked in the cache, else ""
 	Cargo    bool     // the pinned cargo is installed
 	Go       bool     // the pinned go is installed
 }
@@ -250,6 +262,13 @@ func Agent(rustCache string, rustRoots []string, cargoReady bool, goCache, tools
 			t.Tailwind = TailwindPath(toolsCache)
 			addRead(t.Tailwind)
 		}
+		// ui8px is unpacked from the host binary (no network): cheap and atomic, so a server that never installed a
+		// project with the script still has it for the next run.
+		if _, err := EnsureUI8PX(context.Background(), toolsCache); err == nil {
+			t.UI8PX = UI8PXEntry(toolsCache)
+			addRead(UI8PXDir(toolsCache))
+			t.Env = append(t.Env, UI8PXEnv(toolsCache)...)
+		}
 	}
 	if st, err := os.Stat(filepath.Join(gopin.Bin, "go")); err == nil && st.Mode().IsRegular() {
 		t.Go = true
@@ -281,6 +300,12 @@ func GoPackage(dir string) string {
 // that the host runs the CSS step itself. cargoProject / goProject / cssStep describe the project. goPkg is GoPackage
 // of the project when goProject is set, else unused.
 func (t Toolchain) Note(cargoProject, goProject, cssStep bool, hasMake, hasRg bool, goPkg string) string {
+	return t.NoteWith(cargoProject, goProject, cssStep, false, hasMake, hasRg, false, goPkg)
+}
+
+// NoteWith is Note plus the ui8px gate: ui8Step says the project has scripts/ui8px.sh (the starters' gate) and hasNode
+// that the shell resolves `node`, which the CLI runs on.
+func (t Toolchain) NoteWith(cargoProject, goProject, cssStep, ui8Step bool, hasMake, hasRg, hasNode bool, goPkg string) string {
 	var have []string
 	if cargoProject {
 		if t.Cargo {
@@ -307,6 +332,16 @@ func (t Toolchain) Note(cargoProject, goProject, cssStep bool, hasMake, hasRg bo
 			have = append(have, "Tailwind "+TailwindVersion+" as $TAILWIND (scripts/css.sh uses it, no download)")
 		} else {
 			have = append(have, "no Tailwind CLI yet (the host downloads it with the next install)")
+		}
+	}
+	if ui8Step {
+		switch {
+		case t.UI8PX == "":
+			have = append(have, "no ui8px CLI (the host could not unpack it)")
+		case !hasNode:
+			have = append(have, "ui8px "+UI8PXVersion+" is provided but this shell has no node to run it")
+		default:
+			have = append(have, "ui8px "+UI8PXVersion+" as $UI8PX (`scripts/ui8px.sh` or `make ui8px` uses it, no clone or npm; or `$UI8PX lint <paths>`)")
 		}
 	}
 	if len(have) == 0 {

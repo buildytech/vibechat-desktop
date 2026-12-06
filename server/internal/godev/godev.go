@@ -338,6 +338,7 @@ func generated(name string) bool {
 
 // Fingerprint is the size and mtime of every source file (polling: inotify is not available in every jail).
 func Fingerprint(dir string) string {
+	out := cssstep.Output(dir) // the CSS step rewrites it in every build: a result, not an input
 	var b strings.Builder
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -349,7 +350,7 @@ func Fingerprint(dir string) string {
 			}
 			return nil
 		}
-		if generated(d.Name()) {
+		if generated(d.Name()) || (out != "" && p == out) {
 			return nil
 		}
 		info, err := d.Info()

@@ -34,17 +34,47 @@ touch "$CARGO_TARGET_DIR/probe" && echo target-writable
 touch "$HOME/probe" 2>/dev/null || echo home-closed
 touch "$(dirname "$CARGO_TARGET_DIR")/probe" 2>/dev/null || echo cache-closed
 touch ws-file && echo ws-writable
-(exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null || echo net-closed`
+(exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null || echo net-closed
+u="${UI8PX#node }"; [ -r "$u" ] && echo ui8px-readable
+touch "$(dirname "$u")/probe" 2>/dev/null || echo ui8px-readonly
+mkdir lint && printf '<div class="p-4 flex"></div>\n' > lint/a.html && $UI8PX lint lint >/dev/null && echo ui8px-clean-passes
+printf '<div class="p-3 flex"></div>\n' > lint/b.html && ! $UI8PX lint lint >/dev/null 2>&1 && echo ui8px-p3-fails`
 	out, err := ProbeShell(ctx, install, t.TempDir(), ws, script)
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, want := range []string{"has-rg", "has-headers", "target-writable", "home-closed", "cache-closed", "ws-writable", "net-closed"} {
+	for _, want := range []string{"has-rg", "has-headers", "target-writable", "home-closed", "cache-closed", "ws-writable", "net-closed", "ui8px-readable", "ui8px-readonly", "ui8px-clean-passes", "ui8px-p3-fails"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("the agent's shell: no %s in\n%s", want, out)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(rust, "agent-target", "probe")); err != nil {
 		t.Errorf("the write did not reach the agents' target folder: %v", err)
+	}
+}
+
+// TestProbeShellLiveProject runs a starter's own ui8px gate (scripts/ui8px.sh) in the agent's shell sandbox, offline:
+// VIBECHAT_LIVE_PROJECT is a project folder (a copy; the gate writes its extract and reports there). It needs the
+// bridge as TestProbeShellLive does.
+func TestProbeShellLiveProject(t *testing.T) {
+	dir := os.Getenv("VIBECHAT_LIVE_PROJECT")
+	if runtime.GOOS != "linux" || os.Getenv("VIBECHAT_BRIDGE_DIR") == "" || dir == "" {
+		t.Skip("set VIBECHAT_BRIDGE_DIR and VIBECHAT_LIVE_PROJECT (Linux)")
+	}
+	install, err := bridge.Locate("", os.Getenv)
+	if err != nil || !install.HasSandboxHelper() {
+		t.Skipf("no bridge with its sandbox helper: %v", err)
+	}
+	t.Setenv("VIBECHAT_RUST_CACHE", t.TempDir())
+	t.Setenv("VIBECHAT_TOOLS_CACHE", t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	out, err := ProbeShell(ctx, install, t.TempDir(), dir, `bash scripts/ui8px.sh; echo "gate-exit $?"`)
+	t.Logf("%s", out)
+	if err != nil || !strings.Contains(string(out), "gate-exit 0") || !strings.Contains(string(out), "No ui8px lint violations found") {
+		t.Fatalf("the starter's gate in the agent's shell: %v", err)
+	}
+	if strings.Contains(string(out), "git clone") || strings.Contains(string(out), "npm ci") {
+		t.Fatalf("the gate tried to fetch and build ui8px:\n%s", out)
 	}
 }

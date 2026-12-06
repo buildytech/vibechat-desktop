@@ -78,15 +78,15 @@ func (h *Host) promptFor(p store.Project, text string) string {
 // runs the checks itself instead of searching the disk or asking for network (ADR 0011). "" for other projects.
 func (h *Host) toolchainNote(p store.Project) string {
 	t, _ := h.template(p.TemplateID)
-	cargo, goProj, css := t.Tool == "cargo", t.Tool == "go", agenttools.HasCSSStep(p.Path)
-	if !cargo && !goProj && !css {
+	cargo, goProj, css, ui8 := t.Tool == "cargo", t.Tool == "go", agenttools.HasCSSStep(p.Path), agenttools.HasUI8PXStep(p.Path)
+	if !cargo && !goProj && !css && !ui8 {
 		return ""
 	}
 	goPkg := ""
 	if goProj {
 		goPkg = agenttools.GoPackage(p.Path)
 	}
-	return agenttools.Current().Note(cargo, goProj, css, agenttools.HasTool("make"), agenttools.HasTool("rg"), goPkg)
+	return agenttools.Current().NoteWith(cargo, goProj, css, ui8, agenttools.HasTool("make"), agenttools.HasTool("rg"), agenttools.HasTool("node"), goPkg)
 }
 
 // previewReport renders the files from the preview's current state: the status JSON, the build log and, for a

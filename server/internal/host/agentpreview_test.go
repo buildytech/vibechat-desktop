@@ -249,9 +249,12 @@ func TestGoAgentGetsTheLayoutToolchainNote(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ldir, "scripts", "css.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(ldir, "scripts", "ui8px.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	lproj, _ := e.host.opts.Store.Project(lid)
 	got := e.host.toolchainNote(lproj)
-	for _, want := range []string{"no network", "go build -o site .", "go run . dev --preset", "storage/app", "scripts/css.sh"} {
+	for _, want := range []string{"no network", "go build -o site .", "go run . dev --preset", "storage/app", "scripts/css.sh", "ui8px 0.5.0"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("root main.go note lacks %q: %q", want, got)
 		}

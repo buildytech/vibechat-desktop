@@ -438,7 +438,7 @@ func fingerprintFor(runner string) func(string) string {
 	case "vite-bun":
 		return viteFingerprint
 	case "cargo":
-		return cargodev.Fingerprint
+		return cargodev.StateFingerprint
 	case "go-templ":
 		return godev.Fingerprint
 	}

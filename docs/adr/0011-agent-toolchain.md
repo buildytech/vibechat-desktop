@@ -1,6 +1,7 @@
 # ADR 0011: The agent's offline toolchain and the CSS step of the preview
 
-Status: accepted (owner approval of 2026-12-06, epic item 2 from the session audit of 2026-12-05). Extends
+Status: accepted (owner approval of 2026-12-06, epic item 2 from the session audit of 2026-12-05); amended by
+[ADR 0013](0013-ui8px-and-css-fingerprint.md) (ui8px in the agent's shell, CSS in the build fingerprint). Extends
 [ADR 0005](0005-cargo-runner.md) (Rust projects) and [ADR 0009](0009-build-state.md) (build state); server only, no
 change to the catalog or the Studio.
 
@@ -82,11 +83,11 @@ What the reproduction on the box showed (Cursor SDK bridge 1.2.0, its `cursorsan
 
 ## Limits
 
-- ui8px is not provisioned: its CLI needs a git clone and an npm build. `UI8PX` stays unset; the starters skip it.
+- ~~ui8px is not provisioned~~ (amended in 0.2.23): the host carries the pinned CLI and sets `UI8PX`, see ADR 0013.
 - A plain ZIP of fastyrusty/starter carries `ui8kit.config.json` (framework `minijinja`) and is refused by the import;
   it imports as Rust with a `buildy.pack.v1` manifest (`"framework":"rust"`). A MiniJinja adapter is separate work.
-- The build state's `sourceFingerprint` covers the build inputs only, so a style-only rebuild keeps the same
-  fingerprint (the build number and `build.log` show it). An edit saved during a build is picked up with the next
-  change.
+- ~~The build state's `sourceFingerprint` covers the build inputs only~~ (amended in 0.2.23): it now includes the CSS
+  inputs of a project with a CSS step, so `upToDate` flips on a style-only edit, see ADR 0013. An edit saved during a
+  build is picked up with the next change.
 - Real-server checks (the Debian container from the wizard, the `.deb`, a keyed SDK run, the owner's 2 vCPU timings)
   are not covered by the box test; `doctor` reports them on the server.

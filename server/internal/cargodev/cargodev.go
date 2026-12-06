@@ -66,7 +66,7 @@ func Run(ctx context.Context, o Options) error {
 	if o.Cargo == "" {
 		o.Cargo = "cargo"
 	}
-	l := &loop{o: o, rec: buildstate.New(o.Dir, "cargo-dev", func() string { return Fingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10},
+	l := &loop{o: o, rec: buildstate.New(o.Dir, "cargo-dev", func() string { return StateFingerprint(o.Dir) }), siteOut: &buildstate.Tail{Max: 6 << 10},
 		css: cssstep.Has(o.Dir)}
 	defer l.stop()
 	print := func(format string, a ...any) { fmt.Fprintf(o.Out, "cargo-dev: "+format+"\n", a...) }
@@ -419,9 +419,24 @@ func (l *loop) fingerprints() (build, style string) {
 	return Fingerprint(l.o.Dir), StyleFingerprint(l.o.Dir)
 }
 
+// StateFingerprint is the fingerprint the build state records and the preview status compares (sourceFingerprint,
+// currentSourceFingerprint): the build inputs and, for a project with a CSS step, the CSS inputs too (brand.css and the
+// other stylesheets, ui8kit.config.json, the views Tailwind scans), so `upToDate` turns false when only a style changed
+// and true again once the CSS step has rebuilt. The step's own output is not an input. The change detector of the loop
+// keeps its two separate fingerprints (a style-only change must not rebuild the binary).
+func StateFingerprint(dir string) string {
+	fp := Fingerprint(dir)
+	if cssstep.Has(dir) {
+		fp += "-- css inputs\n" + StyleFingerprint(dir)
+	}
+	return fp
+}
+
 // StyleFingerprint is the size and mtime of every input of the CSS step (cssstep.Input): stylesheets and the files
-// Tailwind scans for classes. The site's data folder (storage/) does not count.
+// Tailwind scans for classes. The site's data folder (storage/) and the stylesheet the step writes (cssstep.Output)
+// do not count.
 func StyleFingerprint(dir string) string {
+	out := cssstep.Output(dir)
 	var b strings.Builder
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -433,7 +448,7 @@ func StyleFingerprint(dir string) string {
 			}
 			return nil
 		}
-		if !cssstep.Input(d.Name()) {
+		if !cssstep.Input(d.Name()) || (out != "" && p == out) {
 			return nil
 		}
 		info, err := d.Info()

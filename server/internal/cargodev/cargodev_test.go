@@ -271,14 +271,16 @@ esac
 	_ = os.Chmod(cargo, 0o755)
 	write(t, filepath.Join(dir, "Cargo.toml"), "[package]\n")
 	write(t, filepath.Join(dir, "src/main.rs"), "fn main() {}\n")
+	write(t, filepath.Join(dir, "Cargo.lock"), "# lock\n") // `cargo fetch` at install writes it before the first build
 	write(t, filepath.Join(dir, "site/index.html"), "<p class=\"brand\">hi</p>")
 	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:red}")
 	write(t, filepath.Join(dir, "storage/app.sqlite"), "data")
 	write(t, filepath.Join(dir, "scripts/css.sh"), `set -eu
+OUT=site/ui.css
 echo "tailwind=${TAILWIND:-none}"
 echo run >> css-runs.txt
 grep -q BROKEN styles/brand.css && { echo "CssSyntaxError: Unexpected } in brand.css" >&2; exit 1; }
-cat styles/*.css > site/ui.css
+cat styles/*.css > $OUT
 `)
 	port := freePort(t)
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
@@ -295,7 +297,11 @@ cat styles/*.css > site/ui.css
 		code, body := get(t, base+"/ui.css")
 		return code == 200 && strings.Contains(body, "color:red")
 	})
-	waitPhase(t, dir, buildstate.Ready)
+	first := waitPhase(t, dir, buildstate.Ready)
+	// The step rewrote site/ui.css during the build: that output is not an input, so the build is up to date.
+	if first.SourceFingerprint != buildstate.Hash(StateFingerprint(dir)) {
+		t.Fatalf("a fresh build is not up to date: recorded %s, now %s\n%s", first.SourceFingerprint, buildstate.Hash(StateFingerprint(dir)), StateFingerprint(dir))
+	}
 	count := func(f string) int {
 		b, _ := os.ReadFile(filepath.Join(dir, f))
 		return strings.Count(string(b), "\n")
@@ -313,6 +319,9 @@ cat styles/*.css > site/ui.css
 
 	// A style edit: the CSS step only, no cargo build, the new CSS is served, the build is ready again.
 	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:blue}")
+	if first.SourceFingerprint == buildstate.Hash(StateFingerprint(dir)) {
+		t.Fatal("a style-only edit left the build looking up to date")
+	}
 	waitFor(t, "the rebuilt CSS", func() bool {
 		_, body := get(t, base+"/ui.css")
 		return strings.Contains(body, "color:blue")
@@ -320,6 +329,10 @@ cat styles/*.css > site/ui.css
 	st := waitPhase(t, dir, buildstate.Ready)
 	if st.BuildID != 2 || count("builds.txt") != 1 || count("css-runs.txt") != 2 {
 		t.Fatalf("after a style edit: build %d, %d cargo builds, %d CSS runs", st.BuildID, count("builds.txt"), count("css-runs.txt"))
+	}
+	if st.SourceFingerprint == first.SourceFingerprint || st.SourceFingerprint != buildstate.Hash(StateFingerprint(dir)) {
+		t.Fatalf("after the style rebuild the recorded fingerprint must be the new one and current: %s then %s, now %s",
+			first.SourceFingerprint, st.SourceFingerprint, buildstate.Hash(StateFingerprint(dir)))
 	}
 	// A broken stylesheet: the build fails with the step's error, the site keeps the last CSS.
 	write(t, filepath.Join(dir, "styles/brand.css"), ".brand{color:green}} BROKEN")
@@ -353,5 +366,42 @@ func TestStyleFingerprintSkipsDataAndBuildOutput(t *testing.T) {
 	}
 	if StyleFingerprint(dir) != base {
 		t.Fatalf("data, build output or other files changed the style fingerprint:\n%s", StyleFingerprint(dir))
+	}
+}
+
+func TestStateFingerprintIncludesCSSInputs(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "Cargo.toml"), "[package]\n")
+	write(t, filepath.Join(dir, "src/main.rs"), "fn main() {}\n")
+	write(t, filepath.Join(dir, "crates/ui/styles/brand.css"), ".a{color:red}")
+	write(t, filepath.Join(dir, "crates/ui/styles/index.css"), "@import \"tailwindcss\";")
+	write(t, filepath.Join(dir, "ui8kit.config.json"), "{}")
+	write(t, filepath.Join(dir, "crates/ui/assets/ui8kit.css"), "built")
+	// No CSS step: the CSS files are not build inputs.
+	plain := StateFingerprint(dir)
+	write(t, filepath.Join(dir, "crates/ui/styles/brand.css"), ".a{color:blue}")
+	if StateFingerprint(dir) != plain || StateFingerprint(dir) != Fingerprint(dir) {
+		t.Fatal("a project without a CSS step must fingerprint its build inputs only")
+	}
+	write(t, filepath.Join(dir, "scripts/css.sh"), "#!/usr/bin/env bash\nOUT=crates/ui/assets/ui8kit.css\ntrue\n")
+	base := StateFingerprint(dir)
+	for _, f := range []string{"crates/ui/styles/brand.css", "crates/ui/styles/index.css", "ui8kit.config.json", "resources/views/home.html"} {
+		write(t, filepath.Join(dir, f), "changed "+f)
+		now := StateFingerprint(dir)
+		if now == base {
+			t.Fatalf("%s did not change the state fingerprint", f)
+		}
+		base = now
+	}
+	// The stylesheet the step writes is a result: rewriting it (new size, new mtime) changes nothing.
+	write(t, filepath.Join(dir, "crates/ui/assets/ui8kit.css"), "built again, longer")
+	if StateFingerprint(dir) != base {
+		t.Fatal("the CSS step's output changed the state fingerprint")
+	}
+	// The loop's own detector still keeps the build inputs apart: a style edit is not a rebuild.
+	b := Fingerprint(dir)
+	write(t, filepath.Join(dir, "crates/ui/styles/brand.css"), "again")
+	if Fingerprint(dir) != b {
+		t.Fatal("a style edit changed the Rust build fingerprint")
 	}
 }

@@ -173,12 +173,16 @@ const agentShellProbe = `for t in make rg; do if command -v "$t" >/dev/null; the
 if command -v cargo >/dev/null && v="$(cargo --version 2>/dev/null)"; then echo "have cargo ${v#cargo }"; else echo "none cargo"; fi
 if [ -n "${CARGO_HOME:-}" ] && [ -r "$CARGO_HOME" ]; then echo "have cargo-home"; fi
 if [ -n "${TAILWIND:-}" ] && [ -x "$TAILWIND" ]; then echo "have tailwind"; else echo "none tailwind"; fi
+if [ -z "${UI8PX:-}" ]; then echo "none ui8px"
+elif ! command -v node >/dev/null; then echo "miss ui8px(node)"
+elif d="$(mktemp -d 2>/dev/null)" && printf '<div class="p-4"></div>\n' >"$d/a.html" && $UI8PX lint "$d" >/dev/null 2>&1 && printf '<div class="p-3"></div>\n' >"$d/b.html" && ! $UI8PX lint "$d" >/dev/null 2>&1; then echo "have ui8px"
+else echo "miss ui8px"; fi
 if command -v go >/dev/null && v="$(go env GOVERSION 2>/dev/null)"; then echo "have go $v"; fi
 if [ -r /usr/include/stdio.h ]; then echo "have headers"; else echo "miss headers"; fi
 if (exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null; then echo "net open"; else echo "net closed"; fi`
 
 // agentShellCheck runs agentShellProbe in the agent's shell sandbox as a Cursor agent's shell runs (no key needed):
-// make, rg and the C headers must be there and the network closed; cargo, the Tailwind CLI and go are reported (they
+// make, rg and the C headers must be there and the network closed; ui8px must run on the shell's node; cargo, the Tailwind CLI and go are reported (they
 // arrive with the first project that needs them).
 func agentShellCheck(p paths) check {
 	if runtime.GOOS != "linux" {
@@ -235,7 +239,13 @@ func agentShellResult(out string) check {
 	case netOpen:
 		return bad("agent shell", "the agent's shell reaches the network")
 	case len(miss) > 0:
-		return warn("agent shell", detail+"; missing "+strings.Join(miss, ", ")+" (`sudo vibechat-server ensure-rust` installs make and ripgrep)")
+		hint := "`sudo vibechat-server ensure-rust` installs make and ripgrep"
+		for _, m := range miss {
+			if strings.HasPrefix(m, "ui8px") {
+				hint += "; ui8px runs on node (or bun) from the service's PATH and must lint offline"
+			}
+		}
+		return warn("agent shell", detail+"; missing "+strings.Join(miss, ", ")+" ("+hint+")")
 	}
 	return ok("agent shell", detail)
 }
