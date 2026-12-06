@@ -109,7 +109,7 @@ func TestDumpRestoresIntoAFreshDatabase(t *testing.T) {
 	}
 	for q, want := range map[string]string{
 		`SELECT string_agg(id || ':' || title || ':' || COALESCE(body_md, '-') || ':' || COALESCE(category_id, '-') || ':' || published::text, '|' ORDER BY id) FROM a_posts`: "p1:Hello:# Hi\n\nLine, with comma and \"quotes\":c2:true|p2:Draft:-:-:false",
-		`SELECT string_agg(name || ':' || COALESCE(parent_id, '-'), '|' ORDER BY id) FROM zz_categories`: `News:-|Sub, "quoted":c1`,
+		`SELECT string_agg(name || ':' || COALESCE(parent_id, '-'), '|' ORDER BY id) FROM zz_categories`:                                                                      `News:-|Sub, "quoted":c1`,
 		`SELECT COUNT(*)::text FROM migrations`:  "3",
 		`SELECT COUNT(*)::text FROM sessions`:    "0",
 		`SELECT COUNT(*)::text FROM revisions`:   "3",
