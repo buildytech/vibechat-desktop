@@ -56,9 +56,9 @@ type Translator struct {
 	ToolCalls int
 	// gap: a tool call ran since the last text, so the next text is a new paragraph (the SDK sends each message's
 	// text without a separator, which glued "...intact.Rewriting..." together).
-	gap bool
-	Files     map[string]bool
-	Usage     *Usage
+	gap   bool
+	Files map[string]bool
+	Usage *Usage
 	// Status is the final RunLifecycleStatus ("" until the result frame).
 	Status     string
 	ResultText string
