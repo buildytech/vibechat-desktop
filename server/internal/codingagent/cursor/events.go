@@ -54,6 +54,9 @@ type Translator struct {
 
 	Text      strings.Builder
 	ToolCalls int
+	// gap: a tool call ran since the last text, so the next text is a new paragraph (the SDK sends each message's
+	// text without a separator, which glued "...intact.Rewriting..." together).
+	gap bool
 	Files     map[string]bool
 	Usage     *Usage
 	// Status is the final RunLifecycleStatus ("" until the result frame).
@@ -150,8 +153,15 @@ func (t *Translator) update(typ string, raw json.RawMessage) []Event {
 		if u.Text == "" {
 			return nil
 		}
-		t.Text.WriteString(u.Text)
-		return []Event{codingagent.MessageDelta{Ref: t.ref(), Text: u.Text}}
+		text := u.Text
+		if t.gap && t.Text.Len() > 0 {
+			if prev := t.Text.String(); !strings.HasSuffix(prev, "\n") && !strings.HasPrefix(text, "\n") {
+				text = "\n\n" + text
+			}
+		}
+		t.gap = false
+		t.Text.WriteString(text)
+		return []Event{codingagent.MessageDelta{Ref: t.ref(), Text: text}}
 	case "thinking-delta":
 		if u.Text == "" {
 			return nil
@@ -171,6 +181,7 @@ func (t *Translator) update(typ string, raw json.RawMessage) []Event {
 		started := typ == "tool-call-started"
 		if started {
 			t.ToolCalls++
+			t.gap = true
 		}
 		var e Event
 		if started {

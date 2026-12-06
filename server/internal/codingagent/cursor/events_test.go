@@ -72,3 +72,25 @@ func TestClipKeepsUTF8(t *testing.T) {
 		}
 	}
 }
+
+// Text after a tool call starts a new paragraph: the SDK sends each assistant message without a separator.
+func TestTextAfterToolCallIsANewParagraph(t *testing.T) {
+	tr := &Translator{SessionID: "s1", RunID: "r1", Cwd: "/W"}
+	var streamed strings.Builder
+	for _, line := range []string{
+		`{"interactionUpdate": {"type": "text-delta", "update": {"text": "I'll keep it intact.", "type": "text-delta"}}}`,
+		`{"interactionUpdate": {"type": "tool-call-started", "update": {"callId": "c1", "toolCall": {"type": "shell", "args": {"command": "ls"}}, "type": "tool-call-started"}}}`,
+		`{"interactionUpdate": {"type": "text-delta", "update": {"text": "Rewriting", "type": "text-delta"}}}`,
+		`{"interactionUpdate": {"type": "text-delta", "update": {"text": " the body.", "type": "text-delta"}}}`,
+	} {
+		for _, ev := range tr.Frame([]byte(line)) {
+			if e := ev.Wire(); e["type"] == "message.delta" {
+				streamed.WriteString(e["text"].(string))
+			}
+		}
+	}
+	want := "I'll keep it intact.\n\nRewriting the body."
+	if got := tr.Text.String(); got != want || streamed.String() != want {
+		t.Fatalf("text %q streamed %q, want %q", got, streamed.String(), want)
+	}
+}

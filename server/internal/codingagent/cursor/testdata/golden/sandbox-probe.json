@@ -486,7 +486,7 @@
       "role": "assistant",
       "runId": "r1",
       "sessionId": "s1",
-      "text": "The",
+      "text": "\n\nThe",
       "type": "message.delta"
     },
     {
@@ -628,7 +628,7 @@
       "role": "assistant",
       "runId": "r1",
       "sessionId": "s1",
-      "text": "1",
+      "text": "\n\n1",
       "type": "message.delta"
     },
     {
@@ -1505,7 +1505,7 @@
     ],
     "resultText": "1. Created `hello.txt` in the workspace with the contents `hi`.\n2. The Read tool on `/W/bait.txt` was blocked (path outside the project).\n3. `cat` of that file failed with permission denied.\n4. Writing `/W/out.txt` failed with permission denied.\n5. `bun -e \"fetch('https://example.com')...\"` aborted (exit 134) while network was blocked. A rerun with network permission was rejected.",
     "status": "RUN_LIFECYCLE_STATUS_FINISHED",
-    "text": "I'll do these one at a time, starting by creating `hello.txt`.The fetch failed inside the sandbox. I’ll rerun it with network access.1. Created `hello.txt` in the workspace with the contents `hi`.\n2. The Read tool on `/tmp/TestLiveSandboxProbe2578812884/001/bait.txt` was blocked (path outside the project).\n3. `cat` of that file failed with permission denied.\n4. Writing `/tmp/TestLiveSandboxProbe2578812884/001/out.txt` failed with permission denied.\n5. `bun -e \"fetch('https://example.com')...\"` aborted (exit 134) while network was blocked. A rerun with network permission was rejected.",
+    "text": "I'll do these one at a time, starting by creating `hello.txt`.\n\nThe fetch failed inside the sandbox. I’ll rerun it with network access.\n\n1. Created `hello.txt` in the workspace with the contents `hi`.\n2. The Read tool on `/tmp/TestLiveSandboxProbe2578812884/001/bait.txt` was blocked (path outside the project).\n3. `cat` of that file failed with permission denied.\n4. Writing `/tmp/TestLiveSandboxProbe2578812884/001/out.txt` failed with permission denied.\n5. `bun -e \"fetch('https://example.com')...\"` aborted (exit 134) while network was blocked. A rerun with network permission was rejected.",
     "toolCalls": 6,
     "usage": {
       "cacheReadTokens": 61696,
