@@ -147,7 +147,7 @@ func TestHarnessLevelsAndCommits(t *testing.T) {
 		t.Fatal("edited notes still default")
 	}
 	if got := e.host.hostNotes(proj); got != "MY NOTES" {
-		t.Fatalf("rendered %q", got)
+		t.Fatalf("rendered %q (must not inject the network note when {{network}} is missing)", got)
 	}
 	if code, _ := call(t, e.host, "POST", base+"/delete", map[string]any{"path": ".buildy/host-notes.md", "level": "system"}); code != 200 {
 		t.Fatal(code)

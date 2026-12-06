@@ -148,6 +148,8 @@ func Build(runtime string, files []File, notes string) Plan {
 		}
 		pl.Uses[key] = use
 	}
+	// Cursor: we do not set a system prompt (Plan.SystemAppend stays empty). Host notes and
+	// system files go in front of the message (Prefix) only.
 	if runtime == RuntimePi {
 		if projectSkills {
 			pl.SkillDirs = append(pl.SkillDirs, ".cursor/skills")
@@ -200,11 +202,11 @@ func projectUse(runtime string, f File, all []File, pl *Plan, system *strings.Bu
 	case KindDoc:
 		use.Mode = UseFile
 	case KindAgents:
+		// AGENTS.md has priority. CLAUDE.md is only a fallback: Pi reads it itself when there is
+		// no AGENTS.md, and skips it entirely (does not append it) when AGENTS.md is there.
 		if runtime == RuntimePi && f.Path == "CLAUDE.md" && hasProject(all, "AGENTS.md") {
-			// Pi reads only the first context file of a folder (AGENTS.md before CLAUDE.md)
-			use.Mode = UseSystem
-			use.Note = "Pi reads only AGENTS.md when both exist; the host appends CLAUDE.md"
-			system.WriteString(block(f.Path, f.Content))
+			use.Mode = UseNone
+			use.Note = "skipped: AGENTS.md present"
 		}
 	case KindRule:
 		if runtime != RuntimePi {

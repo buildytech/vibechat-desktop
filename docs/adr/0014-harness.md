@@ -48,12 +48,12 @@ folder (excluded from git, rewritten every run).
 
 | File | Cursor SDK | Pi |
 | --- | --- | --- |
-| AGENTS.md / CLAUDE.md (project) | reads it | reads AGENTS.md; CLAUDE.md too when there is no AGENTS.md, else the host appends it |
+| AGENTS.md / CLAUDE.md (project) | reads it | AGENTS.md has priority: Pi reads AGENTS.md itself; CLAUDE.md only when AGENTS.md is absent (otherwise skipped, shown in the Studio as "skipped: AGENTS.md present") |
 | rule, `alwaysApply` (project) | reads it | appended to the system prompt |
 | rule with globs or a description (project) | reads it | a generated skill `rule-<name>` whose description has the globs |
 | manual rule | reads it (applied when mentioned) | nothing |
 | skill (project) | reads it | `--skill <work>/.cursor/skills` |
-| host notes | in front of the message | appended to the system prompt |
+| host notes | in front of the message (Cursor has no system prompt from the harness; Plan.SystemAppend stays empty) | appended to the system prompt |
 | system doc / always rule | in front of the message | appended to the system prompt |
 | system glob rule / skill | a copy in `.vibechat/harness/system/`, listed in front of the message with what it applies to | a generated skill (`host-rule-<name>`, or the skill itself) |
 | brief | a file it reads when asked | the same |
@@ -73,5 +73,7 @@ folder (the jail shows nothing else).
 - The Cursor SDK's own system prompt is still not ours; system-level files reach it as text in front of the message.
 - An agent's edit of a private file in a worktree is overwritten by the host's copy before the next run (the project
   folder's file is the source).
+- The host notes have a `{{network}}` placeholder (ADR 0015). An edited file without it gets no network note (the host
+  does not inject it); the Studio shows a warning in the Harness section.
 - Not covered: the `manual` level, a skill's supporting files at system level (only `SKILL.md`), a host tool that adds
   registry components or fonts for an offline agent.

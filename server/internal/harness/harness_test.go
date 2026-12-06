@@ -167,12 +167,12 @@ func TestBuildPi(t *testing.T) {
 	if pl.Prefix != "" {
 		t.Fatalf("Pi prefix %q: notes go to the system prompt", pl.Prefix)
 	}
-	for _, s := range []string{"NOTES", "CORE-RULE", "SYSTEM-DOC", "SYS-ALWAYS", "Claude private"} {
+	for _, s := range []string{"NOTES", "CORE-RULE", "SYSTEM-DOC", "SYS-ALWAYS"} {
 		if !strings.Contains(pl.SystemAppend, s) {
 			t.Errorf("system prompt misses %q", s)
 		}
 	}
-	for _, s := range []string{"SVELTE-RULE", "MANUAL-RULE", "# Agents", "SYS-FORMS", "KIT"} {
+	for _, s := range []string{"SVELTE-RULE", "MANUAL-RULE", "# Agents", "SYS-FORMS", "KIT", "Claude private"} {
 		if strings.Contains(pl.SystemAppend, s) {
 			t.Errorf("system prompt has %q", s)
 		}
@@ -196,13 +196,16 @@ func TestBuildPi(t *testing.T) {
 		"repo:.cursor/rules/09-manual.mdc": {Mode: UseNone},
 		"repo:.cursor/skills/kit/SKILL.md": {Mode: UseSkill, Skill: "kit"},
 		"repo:AGENTS.md":                   {Mode: UseNative},
-		"private:CLAUDE.md":                {Mode: UseSystem},
+		"private:CLAUDE.md":                {Mode: UseNone},
 		"system:.buildy/host-notes.md":     {Mode: UseSystem},
 	}
 	for k, w := range want {
 		if got := pl.Uses[k]; got.Mode != w.Mode || (w.Skill != "" && got.Skill != w.Skill) {
 			t.Errorf("%s: %+v, want %+v", k, got, w)
 		}
+	}
+	if pl.Uses["private:CLAUDE.md"].Note != "skipped: AGENTS.md present" {
+		t.Fatalf("CLAUDE.md note: %+v", pl.Uses["private:CLAUDE.md"])
 	}
 	names := map[string]bool{}
 	for _, s := range pl.Skills {
@@ -247,6 +250,13 @@ func TestNotes(t *testing.T) {
 	plain := RenderNotes(DefaultNotes(NotesKind{}), NotesKind{}, NotesVars{Network: "[VibeChat host note] Network: closed"})
 	if plain != "[VibeChat host note] Network: closed" {
 		t.Fatalf("plain:\n%s", plain)
+	}
+	if !HasNetworkPlaceholder(dev) || HasNetworkPlaceholder("MY NOTES {{toolchain}}") {
+		t.Fatal("HasNetworkPlaceholder")
+	}
+	edited := RenderNotes("MY NOTES {{toolchain}}", NotesKind{}, NotesVars{Toolchain: "TOOLS", Network: "NET"})
+	if edited != "MY NOTES TOOLS" || strings.Contains(edited, "NET") {
+		t.Fatalf("must not inject the network note: %q", edited)
 	}
 }
 
