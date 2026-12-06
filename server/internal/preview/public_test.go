@@ -112,6 +112,20 @@ func TestPublicGateway(t *testing.T) {
 	if res, _ := do(pub, "/", map[string]string{"Cookie": cookieName + "=" + strings.Repeat("0", len(session))}); res.StatusCode != 403 {
 		t.Fatal("a wrong cookie opened the preview")
 	}
+	// The site's own API passes without the preview's session (the site checks its bearer tokens); nothing else does.
+	for _, pth := range []string{"/mcp", "/mcp/", "/mcp/sse", "/api/v1", "/api/v1/entries", "/api/v1/entries?page=2"} {
+		if res, body := do(pub, pth, nil); res.StatusCode != 200 || !strings.Contains(body, "page /") {
+			t.Errorf("site API %s: %d %s", pth, res.StatusCode, body)
+		}
+	}
+	for _, pth := range []string{"/api/v1/../admin", "/mcp/../admin", "/api/v1%2f..%2fadmin", "/api/v1/%2e%2e/admin", "//api/v1/x", "/api/v2", "/mcpx", "/api", "/admin"} {
+		if res, _ := do(pub, pth, nil); res.StatusCode != 403 {
+			t.Errorf("%s without session: %d, want 403", pth, res.StatusCode)
+		}
+	}
+	if res, _ := do(a+".preview.localhost:"+ps, "/api/v1/entries", nil); res.StatusCode != 403 {
+		t.Errorf("site API on the tunnel name without a session: %d", res.StatusCode)
+	}
 	// The tunnel name keeps the same-origin rule (browser headers cannot be forged through the SSH tunnel's origin).
 	if res, _ := do(a+".preview.localhost:"+ps, "/", map[string]string{"Sec-Fetch-Site": "same-origin"}); res.StatusCode != 200 {
 		t.Fatalf("localhost same-origin: %d", res.StatusCode)

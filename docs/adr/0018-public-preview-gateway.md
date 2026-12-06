@@ -29,8 +29,8 @@ Extends [ADR 0003](0003-editions.md) (private-browser profile) and the preview g
    `https://<id>.<suffix>/?__buildy_grant=...` when the request's Host is not loopback (the Studio was opened through the
    owner's domain) and the gateway has a suffix (`host.PublicPreview`); a loopback Host (the tunnel, the desktop app's Go
    side) keeps `http://<id>.preview.localhost:<port>/`. The status URL stays the tunnel one.
-4. **Authentication on a public name: grant or cookie, nothing else.** The one-time grant is traded for the preview's
-   session cookies, now `Secure` (both), `HttpOnly`, host-only on `<id>.<suffix>`, random per preview run; the
+4. **Authentication on a public name: grant or cookie, nothing else** (the site's API, point 5, aside). The one-time
+   grant is traded for the preview's session cookies, now `Secure` (both), `HttpOnly`, host-only on `<id>.<suffix>`, random per preview run; the
    same-origin marks are ignored on public names (they still count on the tunnel names). Module imports, the HMR
    WebSocket and reloads carry the cookie: the Studio (`app.example`) and the preview are the same site, so the cookie is
    first-party even inside the Studio iframe (no third-party cookie blocking). A request without grant or cookie gets 403
@@ -38,14 +38,22 @@ Extends [ADR 0003](0003-editions.md) (private-browser profile) and the preview g
    domain (`Domain=app.example`) would give every preview (project code) the Studio's session; a signed long-lived
    token in the URL leaks through Referer and logs. The existing grant (60 s, single use, stripped by the Studio and by
    the gateway before the dev server) is the short-lived token exchanged for a host-only cookie.
-5. **HMR.** With a suffix the dev server's HMR client uses port 443 over `wss` (`{hmrPort}`, `{hmrProtocol}` in the run
+5. **The site's own API is not behind the preview's auth** (owner decision of 2026-12-06). On a public name,
+   `/mcp` and `/api/v1` (exact, or below) go straight to the site without the grant or cookie: the site enforces its
+   own bearer tokens (managed mode, [ADR 0017](0017-managed-mode.md), phase 2) and its own rules for public `GET
+   /api/v1` reads. Only a clean path counts: `..` segments, `//`, a backslash or an encoded slash, dot or backslash
+   keep the request behind the preview's auth, so a later normalization by the site cannot turn `/api/v1/../admin`
+   into an unauthenticated `/admin`. The preview's cookies are still stripped before the site. Everything else on the
+   preview name stays behind the grant or cookie; the tunnel names are unchanged. Consequence: an agent with a site
+   token reaches `https://<id>.<suffix>/mcp` while the preview runs (the site lives in the dev server).
+6. **HMR.** With a suffix the dev server's HMR client uses port 443 over `wss` (`{hmrPort}`, `{hmrProtocol}` in the run
    profile's DevEnv); a page opened through the tunnel on such a server loads without HMR.
-6. **Same-site guard on the Studio's origin.** On the private-browser profile (allowed hosts or browser sign-in set)
+7. **Same-site guard on the Studio's origin.** On the private-browser profile (allowed hosts or browser sign-in set)
    the API refuses a request the browser marks `Sec-Fetch-Site: same-site` or `cross-site` unless it is a top-level
    GET/HEAD navigation, and, without Fetch Metadata, a POST/PUT/PATCH/DELETE whose Origin is not the request's Host.
    This keeps preview pages from driving the Studio's API with the owner's session (CSRF from a sibling name). Bearer
    clients send none of these headers and are not affected.
-7. **On-demand TLS ask.** `GET /.well-known/vibechat/preview-tls-ask?domain=<name>` on the gateway answers 200 only
+8. **On-demand TLS ask.** `GET /.well-known/vibechat/preview-tls-ask?domain=<name>` on the gateway answers 200 only
    when `<name>` is `<id>.<suffix>` of a preview that runs (or starts), else 404. It is served only when the Host is not
    a preview name, so the edge's preview route cannot reach it. The edge asks before it orders a certificate, so random
    names never get one (and never spend the ACME rate limit).
@@ -70,9 +78,30 @@ Extends [ADR 0003](0003-editions.md) (private-browser profile) and the preview g
 		-X-Frame-Options
 		-Server
 	}
-	reverse_proxy <server>:18121 { flush_interval -1 }
+	# The site's API (point 5): streamed answers (MCP streamable HTTP, SSE) are passed on as they come, never
+	# compressed or buffered by the edge.
+	@siteapi path /mcp /mcp/* /api/v1 /api/v1/*
+	handle @siteapi {
+		reverse_proxy <server>:18121 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy <server>:18121 {
+			flush_interval -1
+		}
+	}
 }
 ```
+
+- **Streaming.** `/mcp` and `/api/v1` skip `encode` (a compressor may hold SSE chunks) and flush at once
+  (`flush_interval -1`). The edge sets no read, write or response timeout on them; idle keep-alive connections close
+  after the server's idle timeout. WebSockets (HMR) pass through `reverse_proxy` as they are.
+- **Rate limiting.** Stock Caddy has no rate limiter (the `rate_limit` handler is a third-party module that needs a
+  custom build), and an nft meter can only count connections per source address, not paths. Not added for now: the
+  site's bearer tokens are the gate, and the edge's connection limits apply. The next step, if abuse shows, is a
+  per-token limit in the site's API (it knows the token) or a Caddy build with the rate-limit module.
 
 - **Framing.** `X-Frame-Options: SAMEORIGIN` would block the Studio iframe (`app.example` is another origin), so the
   edge sends `frame-ancestors https://app.example` instead: only the Studio may frame a preview. The gateway already

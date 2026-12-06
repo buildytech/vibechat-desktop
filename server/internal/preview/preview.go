@@ -41,6 +41,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os/exec"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -867,6 +868,12 @@ func (s *server) handler() http.Handler {
 				http.SetCookie(w, c)
 			}
 		}
+		if !ok && public && siteAPIPath(r) {
+			// The site's own API (managed mode, ADR 0017/0018): /mcp and /api/v1 reach the site without the preview's
+			// session, which enforces its own bearer tokens and public read rules.
+			rp.ServeHTTP(w, r)
+			return
+		}
 		if !ok && !s.hasCookie(r) && (public || !s.sameOrigin(r)) {
 			w.Header().Set("content-type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
@@ -879,6 +886,28 @@ func (s *server) handler() http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
+}
+
+// siteAPIPath: the request is for the site's own API, /mcp or /api/v1 (exact, or below), on a clean path. A path that
+// a later normalization could move elsewhere ("/api/v1/../admin", "//", an encoded slash or dot) does not count, so it
+// stays behind the preview's auth.
+func siteAPIPath(r *http.Request) bool {
+	p := r.URL.Path
+	if p == "" || strings.Contains(p, "//") || strings.Contains(p, "\\") {
+		return false
+	}
+	if raw := strings.ToLower(r.URL.RawPath); strings.Contains(raw, "%2f") || strings.Contains(raw, "%2e") || strings.Contains(raw, "%5c") {
+		return false
+	}
+	if c := path.Clean(p); c != p && c+"/" != p {
+		return false
+	}
+	for _, root := range []string{"/mcp", "/api/v1"} {
+		if p == root || strings.HasPrefix(p, root+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // tailBuffer keeps the last max bytes written.
