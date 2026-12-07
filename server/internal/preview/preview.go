@@ -45,6 +45,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
@@ -150,20 +151,15 @@ func (m *Manager) Gateway() http.Handler {
 		}
 		var s *server
 		if ok {
-			s = m.lookup(id)
-			if (s == nil || s.base().Status == "exited") && m.revive != nil {
-				if m.revive(id) {
-					s = m.lookup(id)
-				} else if m.lookup(id) == nil {
-					// Wanted up but not ready (still building, or failed): ask the client to come back.
-					if rs := m.Status(id); rs.Status == "starting" {
-						w.Header().Set("Retry-After", "5")
-						w.Header().Set("content-type", "text/html; charset=utf-8")
-						w.WriteHeader(http.StatusServiceUnavailable)
-						_, _ = w.Write([]byte(startingPage))
-						return
-					}
-				}
+			var starting bool
+			s, starting = m.reviveFor(id)
+			if s == nil && starting {
+				// Wanted up but not ready (still building, or failed): ask the client to come back.
+				w.Header().Set("Retry-After", "5")
+				w.Header().Set("content-type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(startingPage))
+				return
 			}
 		}
 		if s == nil {
@@ -174,6 +170,28 @@ func (m *Manager) Gateway() http.Handler {
 		}
 		s.handle.ServeHTTP(w, r)
 	})
+}
+
+// reviveFor answers the server for id, asking the revive hook first when it does not run, has exited, or has not yet
+// been seen ready (a managed site's /mcp caller waits for the build instead of getting the building page). The hook
+// answers false at once for a project the owner did not ask to keep up, which marks the server warm so later requests
+// skip the hook. starting reports a start that is still going when nothing can serve yet.
+func (m *Manager) reviveFor(id string) (s *server, starting bool) {
+	s = m.lookup(id)
+	if m.revive == nil || (s != nil && s.base().Status != "exited" && s.warm.Load()) {
+		return s, false
+	}
+	if m.revive(id) {
+		if s = m.lookup(id); s != nil {
+			s.warm.Store(true)
+		}
+		return s, false
+	}
+	if s = m.lookup(id); s != nil {
+		s.warm.Store(true)
+		return s, false
+	}
+	return nil, m.Status(id).Status == "starting"
 }
 
 func (m *Manager) lookup(id string) *server {
@@ -190,10 +208,7 @@ func (m *Manager) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := m.publicID(r.URL.Query().Get("domain"))
 	if ok {
-		s := m.lookup(id)
-		if (s == nil || s.base().Status == "exited") && m.revive != nil && m.revive(id) {
-			s = m.lookup(id)
-		}
+		s, _ := m.reviveFor(id)
 		ok = s != nil && s.base().Status != "exited"
 	}
 	if !ok {
@@ -262,6 +277,7 @@ func New(log func(string)) *Manager {
 
 type server struct {
 	id      string
+	warm    atomic.Bool // the revive hook has answered for this server (gateway mode)
 	cmd     *exec.Cmd
 	done    chan struct{}
 	devPort int

@@ -98,3 +98,5 @@ wizard with `en` by default, and only the immediate rollback is in scope).
   request when the site comes up; while a start is still going it answers 503 with `Retry-After` and a short page. The
   TLS-ask endpoint revives too, so certificate issuance and renewal work right after a restart. Unmanaged projects keep
   the old behavior: nothing starts without the owner opening it.
+  A request that reaches a preview which is still starting waits on the hook as well (until the server was seen ready once),
+  so an agent calling right after an update gets its answer instead of the building page.
