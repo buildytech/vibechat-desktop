@@ -73,9 +73,17 @@ type Manager struct {
 	// publicSuffix (gateway mode, ADR 0018): previews are also https://<id>.<publicSuffix>/ behind a TLS edge.
 	publicSuffix string
 
+	// revive (gateway mode) starts a stopped project the owner wants up and waits for it (host.ReviveManaged); nil =
+	// a request for a project that does not run is a 404.
+	revive func(id string) bool
+
 	mu       sync.Mutex
 	projects map[string]*server
 }
+
+// SetRevive sets what the gateway does for a request that names a project whose preview does not run: revive starts
+// it (when the owner wants it up) and answers whether it is ready now.
+func (m *Manager) SetRevive(revive func(id string) bool) { m.revive = revive }
 
 // GatewayDomain is the host suffix of gateway previews.
 const GatewayDomain = ".preview.localhost"
@@ -142,9 +150,21 @@ func (m *Manager) Gateway() http.Handler {
 		}
 		var s *server
 		if ok {
-			m.mu.Lock()
-			s = m.projects[id]
-			m.mu.Unlock()
+			s = m.lookup(id)
+			if (s == nil || s.base().Status == "exited") && m.revive != nil {
+				if m.revive(id) {
+					s = m.lookup(id)
+				} else if m.lookup(id) == nil {
+					// Wanted up but not ready (still building, or failed): ask the client to come back.
+					if rs := m.Status(id); rs.Status == "starting" {
+						w.Header().Set("Retry-After", "5")
+						w.Header().Set("content-type", "text/html; charset=utf-8")
+						w.WriteHeader(http.StatusServiceUnavailable)
+						_, _ = w.Write([]byte(startingPage))
+						return
+					}
+				}
+			}
 		}
 		if s == nil {
 			w.Header().Set("content-type", "text/html; charset=utf-8")
@@ -156,6 +176,12 @@ func (m *Manager) Gateway() http.Handler {
 	})
 }
 
+func (m *Manager) lookup(id string) *server {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.projects[id]
+}
+
 // ask answers AskPath: 200 only for <id>.<publicSuffix> of a preview this gateway runs.
 func (m *Manager) ask(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -164,9 +190,10 @@ func (m *Manager) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := m.publicID(r.URL.Query().Get("domain"))
 	if ok {
-		m.mu.Lock()
-		s := m.projects[id]
-		m.mu.Unlock()
+		s := m.lookup(id)
+		if (s == nil || s.base().Status == "exited") && m.revive != nil && m.revive(id) {
+			s = m.lookup(id)
+		}
 		ok = s != nil && s.base().Status != "exited"
 	}
 	if !ok {
@@ -798,6 +825,11 @@ const deniedPage = `<!doctype html><meta charset="utf-8"><title>Preview locked</
 <body style="font:16px system-ui;padding:32px;background:#111;color:#eee">
 <h1 style="font-size:20px">This preview link has expired</h1>
 <p>Open the preview again from VibeChat (Preview → Play, or “Open in new tab”).</p></body>`
+
+const startingPage = `<!doctype html><meta charset="utf-8"><title>Starting</title>
+<body style="font:16px system-ui;padding:32px;background:#111;color:#eee">
+<h1 style="font-size:20px">This site is starting</h1>
+<p>It was restarted with the server. Try again in a few seconds.</p></body>`
 
 const notRunningPage = `<!doctype html><meta charset="utf-8"><title>No preview</title>
 <body style="font:16px system-ui;padding:32px;background:#111;color:#eee">

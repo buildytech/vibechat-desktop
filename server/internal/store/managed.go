@@ -41,6 +41,9 @@ type Managed struct {
 	StartedAt  string         `json:"startedAt,omitempty"`
 	SwitchedAt string         `json:"switchedAt,omitempty"`
 	UpdatedAt  string         `json:"updatedAt,omitempty"`
+	// Stopped is the owner's intent to keep the site down (Studio's Stop): a managed site that is on and not
+	// stopped comes back by itself after a server restart or update, and on the first request that reaches it.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 func (s *Store) managedFile() string { return filepath.Join(s.dir, "managed.json") }
@@ -115,6 +118,23 @@ func (s *Store) PutManaged(projectID string, rec Managed) error {
 	} else {
 		m[projectID] = rec
 	}
+	return s.saveManaged(m)
+}
+
+// SetManagedStopped records whether the owner stopped a managed site (no record, no change).
+func (s *Store) SetManagedStopped(projectID string, stopped bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.loadManaged()
+	if err != nil {
+		return err
+	}
+	rec, ok := m[projectID]
+	if !ok || rec.Stopped == stopped {
+		return nil
+	}
+	rec.Stopped = stopped
+	m[projectID] = rec
 	return s.saveManaged(m)
 }
 

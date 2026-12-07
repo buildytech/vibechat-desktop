@@ -271,6 +271,8 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer closeHost()
+	// A managed site comes back by itself: the host starts it at boot, and the gateway starts it on the first request.
+	gw.SetRevive(h.ReviveManaged)
 	if h.Capabilities().AgentUnsandboxed {
 		log.Print("WARNING: the agent runs without the SDK sandbox on this machine; run `vibechat-server doctor`")
 	}

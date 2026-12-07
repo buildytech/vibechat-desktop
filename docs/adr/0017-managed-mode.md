@@ -88,3 +88,13 @@ wizard with `en` by default, and only the immediate rollback is in scope).
   so a default `cargo run -- dev` stays on SQLite with no `/api/v1`. The Rust add-on serves the read API and tokens only
   (fastyrusty/starter d6c90d5): writes, revisions, media, the site graph and `/mcp` are still Go only, so Studio's
   content editor, graph and agent connection are not usable on a Rust site yet.
+- **Auto-revive after a restart** (2026-12-07). A server restart or update used to leave every managed site down (the
+  gateway answered 404 until someone called `ensure`), which cut the owner's agent off `/mcp` after each update. The
+  intent is the managed record itself plus `stopped` (set by the owner's Stop, cleared by the next ensure; the update
+  itself stops previews without touching it). A site is wanted up when its state is `on`, it is not `stopped` and no
+  switch is running. Two paths bring it back, both through `Host.ReviveManaged` (one lock per project, 60 s wait for
+  readiness): a boot pass after `recoverManaged` that starts the wanted sites one after another (a Rust build is heavy),
+  and the gateway, which on a request for a project that does not run (or exited) asks the hook first and serves the
+  request when the site comes up; while a start is still going it answers 503 with `Retry-After` and a short page. The
+  TLS-ask endpoint revives too, so certificate issuance and renewal work right after a restart. Unmanaged projects keep
+  the old behavior: nothing starts without the owner opening it.

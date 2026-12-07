@@ -116,6 +116,7 @@ func (h *Host) ensurePreview(w http.ResponseWriter, r *http.Request, prm Params)
 		WriteError(w, http.StatusConflict, err.Error())
 		return
 	}
+	_ = h.opts.Store.SetManagedStopped(p.ID, false)
 	st, err := h.opts.Preview.Ensure(p.ID, p.Path, mtpl)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "Could not start the preview: "+redactManaged(err.Error()))
@@ -139,6 +140,8 @@ func (h *Host) stopPreview(w http.ResponseWriter, _ *http.Request, prm Params) {
 	if h.opts.Preview != nil {
 		h.opts.Preview.Stop(p.ID)
 	}
+	// The owner's intent: a stopped managed site stays down across restarts (managed_revive.go).
+	_ = h.opts.Store.SetManagedStopped(p.ID, true)
 	WriteJSON(w, http.StatusOK, map[string]any{"status": "stopped"})
 }
 

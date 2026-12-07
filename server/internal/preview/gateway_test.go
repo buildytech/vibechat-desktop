@@ -96,3 +96,59 @@ func TestGatewayRoutesByHost(t *testing.T) {
 		t.Fatal("stopping a stopped b")
 	}
 }
+
+// A request for a project that does not run asks the revive hook (a managed site the owner wants up): the hook starts
+// it and the request is served by it. A hook that says no leaves the 404.
+func TestGatewayRevivesWantedProjects(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	addr := ln.Addr().String()
+	dir := t.TempDir()
+	m := NewGateway(func(s string) { t.Log(s) }, port)
+	srv := &http.Server{Handler: m.Gateway()}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(m.StopAll)
+
+	const wanted, other = "dd44dd44dd44dd44dd44dd44dd44dd44", "ee55ee55ee55ee55ee55ee55ee55ee55"
+	var calls []string
+	m.SetRevive(func(id string) bool {
+		calls = append(calls, id)
+		if id != wanted {
+			return false
+		}
+		if _, err := m.Ensure(id, dir, fakeProfile()); err != nil {
+			return false
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for !m.Status(id).Ready {
+			if time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return true
+	})
+	tr := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+	c := &http.Client{Transport: tr}
+	ps := strconv.Itoa(port)
+	same := map[string]string{"Sec-Fetch-Site": "same-origin"}
+	if code, _ := get(t, c, "http://"+wanted+".preview.localhost:"+ps+"/", same); code != 200 {
+		t.Fatalf("revived project: %d", code)
+	}
+	if code, _ := get(t, c, "http://"+other+".preview.localhost:"+ps+"/", same); code != 404 {
+		t.Fatalf("project the hook refuses: %d", code)
+	}
+	// Running: no second revive.
+	if code, _ := get(t, c, "http://"+wanted+".preview.localhost:"+ps+"/", same); code != 200 {
+		t.Fatal("second request")
+	}
+	if len(calls) != 2 || calls[0] != wanted || calls[1] != other {
+		t.Fatalf("revive calls: %v", calls)
+	}
+}

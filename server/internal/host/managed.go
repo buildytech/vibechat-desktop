@@ -89,7 +89,10 @@ func (h *Host) registerManaged() {
 	h.registerManagedContent()
 	h.registerManagedData()
 	if h.opts.Managed != nil {
-		go h.recoverManaged()
+		go func() {
+			h.recoverManaged()
+			h.reviveAllManaged()
+		}()
 	}
 }
 
