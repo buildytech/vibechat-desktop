@@ -243,3 +243,49 @@ func TestGatewayWakesOnTokenRequest(t *testing.T) {
 		t.Fatalf("wake calls: %v", woken)
 	}
 }
+
+// http://127.0.0.1:<port>/p/<id>/mcp reaches the site's API without a *.localhost name (Windows MCP clients); other
+// paths, unclean ones and proxied requests do not.
+func TestGatewayLoopbackPathReachesTheSiteAPIOnly(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	dir := t.TempDir()
+	m := NewGateway(func(s string) { t.Log(s) }, port)
+	srv := &http.Server{Handler: m.Gateway()}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(m.StopAll)
+	const id = "cd34cd34cd34cd34cd34cd34cd34cd34"
+	if _, err := m.Ensure(id, dir, fakeProfile()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for !m.Status(id).Ready {
+		if time.Now().After(deadline) {
+			t.Fatal("not ready")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
+	if got := m.LoopbackOrigin(id); got != base+"/p/"+id {
+		t.Fatalf("origin %q", got)
+	}
+	c := &http.Client{}
+	if code, _ := get(t, c, base+"/p/"+id+"/mcp", nil); code != 200 {
+		t.Fatalf("/p/<id>/mcp: %d", code)
+	}
+	if code, _ := get(t, c, base+"/p/"+id+"/api/v1/entries", nil); code != 200 {
+		t.Fatalf("/p/<id>/api/v1: %d", code)
+	}
+	for _, p := range []string{"/p/" + id + "/", "/p/" + id + "/admin", "/p/" + id + "/api/v1/../admin", "/p/" + id + "/mcpx", "/p/nothex/mcp"} {
+		if code, _ := get(t, c, base+p, nil); code == 200 {
+			t.Fatalf("%s reached the site", p)
+		}
+	}
+	if code, _ := get(t, c, base+"/p/"+id+"/mcp", map[string]string{"X-Forwarded-For": "203.0.113.9"}); code == 200 {
+		t.Fatal("a proxied request used the loopback path")
+	}
+}

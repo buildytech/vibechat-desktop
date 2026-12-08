@@ -111,3 +111,8 @@ and tokens only). See the phase notes below and [managed mode](../concepts/manag
   way (60 s wait). A malformed token never reaches the database; a refused one puts the project on a 10 s cooldown, so
   made-up tokens cannot keep the host querying. The site still checks the token and its scopes itself. The Connect agent
   card shows full addresses even while the site is stopped (`http://<id>.preview.localhost:<port>` on the gateway).
+- **Host-independent API address** (2026-12-09). Windows resolves `*.localhost` only in browsers, so Node and Python
+  MCP clients there could not reach `http://<id>.preview.localhost:<port>/mcp`. The gateway also routes
+  `http://127.0.0.1:<port>/p/<id>/mcp` and `/p/<id>/api/v1/...` to the site's API (the same clean-path rule, nothing else
+  of the site), only for direct requests: one carrying `X-Forwarded-*` or `Forwarded` (the TLS edge) is refused. The
+  Connect agent card shows it as `mcpLoopback` when the Studio is not on a public name.

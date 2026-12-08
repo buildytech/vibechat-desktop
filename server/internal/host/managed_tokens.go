@@ -157,6 +157,9 @@ type publicSuffixer interface{ PublicSuffix() string }
 // gatewayOriginer: a preview gateway that knows a project's local origin before it runs.
 type gatewayOriginer interface{ GatewayOrigin(id string) string }
 
+// loopbackOriginer: a preview gateway with the host-independent /p/<id> address of a site's API.
+type loopbackOriginer interface{ LoopbackOrigin(id string) string }
+
 // connectInfo is what an outside agent needs besides its token: the site origin and the API paths. With a public
 // preview suffix the origin is https://<id>.<suffix> (reachable from anywhere while the preview runs); otherwise the
 // preview's tunnel origin (loopback: an agent on the computer that holds the tunnel).
@@ -195,6 +198,16 @@ func (h *Host) connectInfo(p store.Project) map[string]any {
 		out["api"] = origin + "/api/v1"
 		out["openapi"] = origin + "/api/v1/openapi.json"
 		out["mcp"] = origin + "/mcp"
+	}
+	if !public {
+		// On this machine only: http://127.0.0.1:<port>/p/<id>/mcp works where *.localhost does not resolve (Windows
+		// MCP clients outside a browser).
+		if l, ok := h.opts.Preview.(loopbackOriginer); ok {
+			if base := l.LoopbackOrigin(p.ID); base != "" {
+				out["mcpLoopback"] = base + "/mcp"
+				out["apiLoopback"] = base + "/api/v1"
+			}
+		}
 	}
 	return out
 }

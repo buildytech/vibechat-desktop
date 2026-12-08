@@ -152,6 +152,57 @@ func (m *Manager) SetPublicSuffix(suffix string) error {
 	return nil
 }
 
+// LoopbackPrefix starts the host-independent address of a site's own API on the gateway: http://127.0.0.1:<port>/p/
+// <id>/mcp (and /p/<id>/api/v1/...). Windows resolves *.localhost only in browsers, so MCP clients (Node, Python)
+// there need it.
+const LoopbackPrefix = "/p/"
+
+// loopbackPath routes "127.0.0.1:<gateway port>/p/<id>/mcp|api/v1..." to project id: the request is rewritten to the
+// project's gateway name and the site path, and only the site's API is reachable this way (siteAPIPath, no preview
+// session). Requests that came through a proxy (X-Forwarded-*) are refused, so the TLS edge cannot be talked into it.
+func (m *Manager) loopbackPath(r *http.Request) (string, bool) {
+	if m.gatewayPort == 0 || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Host") != "" ||
+		r.Header.Get("X-Forwarded-Proto") != "" || r.Header.Get("Forwarded") != "" {
+		return "", false
+	}
+	port := strconv.Itoa(m.gatewayPort)
+	if h := strings.ToLower(r.Host); h != "127.0.0.1:"+port && h != "localhost:"+port && h != "[::1]:"+port {
+		return "", false
+	}
+	if r.URL.RawPath != "" {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, LoopbackPrefix)
+	if !ok {
+		return "", false
+	}
+	id, sub, _ := strings.Cut(rest, "/")
+	id = strings.ToLower(id)
+	if !hexID(id) {
+		return "", false
+	}
+	r2 := *r.URL
+	r2.Path = "/" + sub
+	probe := &http.Request{URL: &r2}
+	if !siteAPIPath(probe) {
+		return "", false
+	}
+	r.URL.Path = r2.Path
+	r.RequestURI = r2.RequestURI()
+	r.Host = id + GatewayDomain + ":" + port
+	return id, true
+}
+
+// LoopbackOrigin is the host-independent base of id's site API on the gateway (http://127.0.0.1:<port>/p/<id>); ""
+// outside gateway mode.
+func (m *Manager) LoopbackOrigin(id string) string {
+	id = strings.ToLower(id)
+	if m.gatewayPort == 0 || !hexID(id) {
+		return ""
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(m.gatewayPort) + LoopbackPrefix + id
+}
+
 // GatewayOrigin is the local origin of id's preview in gateway mode (http://<id>.preview.localhost:<port>), whether
 // it runs or not; "" outside gateway mode or for an id that is not a project id.
 func (m *Manager) GatewayOrigin(id string) string {
@@ -187,6 +238,9 @@ func checkSuffix(suffix string) error {
 func (m *Manager) Gateway() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := m.gatewayID(r.Host)
+		if !ok {
+			id, ok = m.loopbackPath(r)
+		}
 		if !ok && m.sites != nil && m.sites.ServeSite(w, r) {
 			return
 		}
