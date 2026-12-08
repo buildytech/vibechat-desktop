@@ -51,7 +51,8 @@ For a server behind the owner's TLS edge (`VIBECHAT_BROWSER_LOGIN=1`):
 
 ## Previews on their own domain
 
-See [preview domain](preview-domain.md).
+Put the preview suffix on a registrable domain other than the Studio's, so project code on a preview is cross-site to
+the Studio. See [preview domain](preview-domain.md).
 
 ## After a key may have leaked
 

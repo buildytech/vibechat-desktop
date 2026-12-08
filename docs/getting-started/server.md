@@ -84,6 +84,8 @@ For a browser over HTTPS with a login form instead, see [desktop and web](../con
 
 - `127.0.0.1:18120`: the host seam and the Studio. `127.0.0.1:18121`: the preview gateway,
   `http://<projectId>.preview.localhost:18121/`. Both are loopback only; any other `Host` header gets 421.
+  For previews in a remote browser, `--preview-public-suffix` adds `https://<projectId>.<suffix>/` behind your TLS edge;
+  use a suffix on a separate registrable domain ([preview domain](../operations/preview-domain.md)).
 - `vibechat-server token new` prints a host token once (32 random bytes) and keeps only its SHA-256
   (`/var/lib/vibechat/auth/token.sha256`, 0600). Making a new token invalidates the old one.
 - `GET /runtime/v1/host/hello` is the only public route. Everything else needs the token or a session it bought.

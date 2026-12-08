@@ -108,8 +108,8 @@ Stated plainly so you can decide what to add around them:
 3. **The sign-in limit is per address, with a server-wide ceiling.** Attempts from many addresses can still use up the
    30-a-minute ceiling and keep the owner out for that minute. Two-factor sign-in is optional, not on by default.
    Sessions are in memory, so a restart signs everyone out.
-4. **Previews under the owner's domain are same-site with the Studio.** The Fetch Metadata guard refuses their requests;
-   a separate registrable domain removes the case ([preview domain](../operations/preview-domain.md)).
+4. **Previews under the Studio's own domain are same-site with it.** The Fetch Metadata guard refuses their requests;
+   a preview suffix on a separate registrable domain removes the case (the server logs a line at start when they share a site) ([preview domain](../operations/preview-domain.md)).
 5. **Releases are checked, not signed.** `vibechat-server update` and the installers verify `SHA256SUMS` from the same
    GitHub release; there is no separate signature.
 6. **The license is not enforced by `vibechat-server`.** See [what happens without a license](editions-and-licenses.md#what-happens-without-a-license).

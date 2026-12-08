@@ -36,27 +36,54 @@ Limits:
 
 ## Setup
 
-1. Register a domain that is not a subdomain of the Studio's (for example `example-preview.net`).
-2. DNS: a wildcard record pointing at the edge:
+1. Register a domain that is not a subdomain of the Studio's (for example `example-preview.net`). Give previews a
+   sub-label of it (`*.preview.example-preview.net`, suffix `preview.example-preview.net`); the rest of the domain
+   stays free for other things.
+2. DNS: a wildcard record pointing at the edge. A plain wildcard `*.example-preview.net` also covers the sub-label;
+   a narrower `*.preview.example-preview.net` is enough and keeps other names off the server.
 
    ```
    *.example-preview.net.  A     <edge IPv4>
    *.example-preview.net.  AAAA  <edge IPv6>   (only if the edge has IPv6)
    ```
 
-   Use a sub-label (`*.p.example-preview.net`, suffix `p.example-preview.net`) if the apex serves something else.
+   Also set a CAA record that allows your CA (for Let's Encrypt: `0 issue "letsencrypt.org"`).
 3. Edge (Caddy): copy the `*.preview.app.example` block of ADR 0018 to the new name, keep
    `frame-ancestors https://app.example.com` (the Studio's origin), `on_demand` TLS with the `ask` endpoint, and
    reload (`caddy validate`, then `systemctl reload caddy`).
-4. Server: set the suffix in the unit drop-in and restart:
+4. Server: set the suffix in the unit drop-in and restart (a restart ends the web sessions):
 
    ```ini
    # /etc/systemd/system/vibechat-server.service.d/preview-public.conf
    [Service]
-   Environment=VIBECHAT_PREVIEW_PUBLIC_SUFFIX=example-preview.net
+   Environment=VIBECHAT_PREVIEW_PUBLIC_SUFFIX=preview.example-preview.net
    ```
 
-5. Check: open a project's preview from the Studio; `curl -sI https://<id>.example-preview.net/` without a grant answers
-   403; the start log has no "same site as the Studio" line.
+5. Check: open a project's preview from the Studio; `curl -sI https://<id>.preview.example-preview.net/` without a
+   grant answers 403; the start log has no "same site as the Studio" line. The Studio's CSP `frame-src` and the
+   gateway's ask both follow the configured suffix, so nothing else has to change.
 
-Keep the old suffix's DNS and Caddy block until no open Studio tab uses it; then remove them.
+## Certificates: one per preview, only for a running one
+
+A wildcard DNS record is not a wildcard certificate. Without a DNS API token for DNS-01, the edge orders a certificate
+for each preview name on its first visit (Caddy on-demand TLS) and asks the gateway first
+(`/.well-known/vibechat/preview-tls-ask`). The gateway answers 200 only for `<project id>.<suffix>` of a preview that
+runs, so a name nobody created never gets a certificate. Any other name under the domain has no certificate and no
+route: the TLS handshake fails, so the rest of the domain stays free for other sites.
+
+Mind the CA's rate limits: Let's Encrypt allows 50 new certificates per registered domain per week, and every project's
+preview is a new name. For many projects use a wildcard certificate (DNS-01 with a DNS provider module) instead of
+on-demand TLS.
+
+## The domain's own pages
+
+The preview suffix takes only its own sub-label. The apex and `www` can serve a small static page from the same
+edge. Keep it free of anything of value, because for the browser it is the same site as the previews: no sign-in, no
+cookies, no scripts, no forms. A stub with `default-src 'none'` and HSTS (no `preload`) is enough; send `www` to the
+apex with a 301.
+
+## Moving from the old suffix
+
+Switch cleanly: change the Caddy block and the server suffix together, so new grant URLs use the new name at once (a
+grant lives 60 seconds, so none is lost). Leave a block for the old suffix that answers 410 until its certificates
+expire, then remove it; the gateway no longer approves certificates for the old names.

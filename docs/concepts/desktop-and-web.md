@@ -30,7 +30,7 @@ Run the server with the browser flags (all off by default):
 
 ```sh
 vibechat-server serve --allowed-host studio.example.com --browser-login \
-  --preview-public-suffix preview.studio.example.com
+  --preview-public-suffix preview.example-preview.net
 ```
 
 - `--allowed-host` accepts that domain besides loopback (comma-separated list). The server still listens on loopback
@@ -38,7 +38,8 @@ vibechat-server serve --allowed-host studio.example.com --browser-login \
 - `--browser-login` adds `/auth/login`. The form takes the host token (`vibechat-server token new`) and sets the same
   session cookie, with `Secure` when the request came over HTTPS. Cross-site posts are refused.
 - `--preview-public-suffix` also serves previews at `https://<projectId>.<suffix>/`. The edge asks
-  `/.well-known/vibechat/preview-tls-ask` before it orders a certificate.
+  `/.well-known/vibechat/preview-tls-ask` before it orders a certificate. Put the suffix on a separate registrable
+  domain from the Studio's ([preview domain](../operations/preview-domain.md)).
 
 Things to know about the web profile:
 
@@ -47,8 +48,8 @@ Things to know about the web profile:
 - The login limit is **5 attempts a minute for the whole server**, not per client. That stops guessing, but repeated
   bad attempts also lock the owner out for that minute.
 - Sessions live in memory: they last 12 hours without use and end when the server restarts.
-- A preview origin is a sibling of the Studio origin, so on this profile the API refuses requests that a site's origin
-  sends.
+- A preview origin is a sibling of the Studio origin (or, on a separate preview domain, another site), so on this
+  profile the API refuses requests that a site's origin sends.
 
 ## Which to use
 
