@@ -33,7 +33,9 @@ is done (`/var/lib/vibechat-provision/state.json`):
    and the unprivileged `images:debian/13` container `vibechat-owner`. Daily snapshots, kept 7 days.
 5. **server**: the release `.deb` and `SHA256SUMS` are downloaded on the host, checked with `sha256sum -c --strict`,
    pushed and installed in the container; Bun (a pinned baseline build) for the user `vibechat`; Go (sha256-pinned)
-   into `/opt/vibechat/go`.
+   into `/opt/vibechat/go`; PostgreSQL for managed mode (`vibechat-server ensure-postgres`: Debian's PostgreSQL 17 on
+   the container's localhost, the role `vibechat_admin` with CREATEDB and CREATEROLE and a random password stored in
+   `/var/lib/vibechat/secrets/postgres-admin-url`, 0600, never shown).
 6. **egress**: the container's outbound allowlist ([below](#outbound-allowlist)).
 7. **token**: `vibechat-server token new` in the container. The token goes from stdout straight into the app's keychain;
    it is never printed or logged.
@@ -64,6 +66,7 @@ sudo -u vibechat vibechat-server token new     # prints the host token once: cop
 sudo -u vibechat vibechat-server set-key       # the Cursor key from stdin (or later in Studio Settings)
 sudo systemctl start vibechat-server
 sudo vibechat-server ensure-go                 # only for Go projects; the wizard does this
+sudo vibechat-server ensure-postgres           # managed mode: local PostgreSQL + admin role; the wizard does this
 ```
 
 The package installs into `/usr/lib/vibechat-server` and creates the system user `vibechat`, `vibechat-server.service`,

@@ -326,6 +326,8 @@ for c in curl bwrap make; do incus exec "$C" -- sh -c "command -v $c" >/dev/null
 incus exec "$C" -- dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null </dev/null | grep -q 'install ok installed' || exit 3
 incus exec "$C" -- grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades </dev/null || exit 3
 if incus exec "$C" -- grep -rqs 'http://deb.debian.org' /etc/apt/sources.list /etc/apt/sources.list.d </dev/null; then exit 3; fi
+# Managed mode (ADR 0017): the local PostgreSQL cluster and its admin URL.
+incus exec "$C" -- test -s /var/lib/vibechat/secrets/postgres-admin-url </dev/null || exit 3
 `
 
 const serverApply = `
@@ -361,6 +363,9 @@ ct chown vibechat:vibechat /var/lib/vibechat/.bun/bin/bun
 ct ln -sfn bun /var/lib/vibechat/.bun/bin/bunx
 # node → bun: the template checks' #!/usr/bin/env node tools (ui8px, ui8kit, svelte-check); the container has no Node.
 ct ln -sfn bun /var/lib/vibechat/.bun/bin/node
+# Managed mode (ADR 0017): PostgreSQL on the container's localhost and the host's admin role; the URL never leaves
+# the container (stored 0600 in the data folder by the server itself).
+ct vibechat-server ensure-postgres >/dev/null
 install -d -m 700 "$STATE"
 awk '{print $1}' "$work/want" > "$STATE/server.sha256"
 `

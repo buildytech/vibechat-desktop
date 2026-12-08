@@ -16,6 +16,7 @@
 //	vibechat-server update       install the newest official release if it is newer (vibechat-update.timer, root)
 //	vibechat-server ensure-go    install the pinned Go toolchain for Go templ projects (root; the wizard, update)
 //	vibechat-server go-dev --port N  the live preview loop of a Go templ project (the go-templ runner, in the jail)
+//	vibechat-server ensure-postgres  install PostgreSQL and turn managed mode on (root; the wizard)
 //	vibechat-server ensure-rust  install the pinned Rust toolchain for Cargo projects (root: /opt/vibechat/rust and
 //	                             gcc; else the user's Rust cache, as the server does on a project's first use)
 //	vibechat-server cargo-dev --port N  the live preview loop of a Cargo project (the cargo runner, in the jail)
@@ -125,6 +126,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return ensureGo(args, stdout, stderr)
 	case "go-dev":
 		return goDev(args, stdout, stderr)
+	case "ensure-postgres":
+		return ensurePostgres(p, stdout, stderr)
 	case "ensure-rust":
 		return ensureRust(args, stdout, stderr)
 	case "cargo-dev":
@@ -134,7 +137,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "--bridge-smoke":
 		return hostwire.BridgeSmoke(p.data, "stderr")
 	case "-h", "--help", "help":
-		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | credentials list|import <envfile> | doctor | edition check|apply <file> | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
+		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | ensure-postgres | credentials list|import <envfile> | doctor | edition check|apply <file> | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
 		return 0
 	}
 	fmt.Fprintf(stderr, "vibechat-server: unknown command %q (try --help)\n", cmd)

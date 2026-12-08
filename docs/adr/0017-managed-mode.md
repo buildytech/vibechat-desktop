@@ -111,6 +111,10 @@ and tokens only). See the phase notes below and [managed mode](../concepts/manag
   way (60 s wait). A malformed token never reaches the database; a refused one puts the project on a 10 s cooldown, so
   made-up tokens cannot keep the host querying. The site still checks the token and its scopes itself. The Connect agent
   card shows full addresses even while the site is stopped (`http://<id>.preview.localhost:<port>` on the gateway).
+- **A cluster on every new server** (2026-12-09). `vibechat-server ensure-postgres` (root) installs Debian's
+  PostgreSQL (17 on Debian 13, localhost only), creates or resets the role `vibechat_admin` (LOGIN, CREATEDB,
+  CREATEROLE, no superuser; the password on psql's stdin) and stores its URL like `set-postgres-admin`; a stored URL
+  that answers is kept. The setup wizard runs it in the server step, so a fresh server has managed mode on.
 - **Host-independent API address** (2026-12-09). Windows resolves `*.localhost` only in browsers, so Node and Python
   MCP clients there could not reach `http://<id>.preview.localhost:<port>/mcp`. The gateway also routes
   `http://127.0.0.1:<port>/p/<id>/mcp` and `/p/<id>/api/v1/...` to the site's API (the same clean-path rule, nothing else
