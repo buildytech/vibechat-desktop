@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+
+	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 	"strings"
 	"time"
 
@@ -84,7 +86,7 @@ func postgresInstall(ctx context.Context, out io.Writer) error {
 	if _, err := exec.LookPath("pg_ctlcluster"); err != nil {
 		fmt.Fprintln(out, "ensure-postgres: installing postgresql (apt-get)")
 		for _, args := range [][]string{{"update", "-qq"}, {"install", "-y", "-qq", "postgresql"}} {
-			cmd := exec.CommandContext(ctx, "apt-get", args...)
+			cmd := procgroup.CommandContext(ctx, "apt-get", args...)
 			cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 			if b, err := cmd.CombinedOutput(); err != nil {
 				return fmt.Errorf("apt-get %s: %v: %s", args[0], err, tail(string(b)))
@@ -92,7 +94,7 @@ func postgresInstall(ctx context.Context, out io.Writer) error {
 		}
 	}
 	for _, args := range [][]string{{"enable", "--now", "postgresql"}} {
-		if b, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput(); err != nil {
+		if b, err := procgroup.CommandContext(ctx, "systemctl", args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %s: %v: %s", strings.Join(args, " "), err, tail(string(b)))
 		}
 	}
@@ -114,7 +116,7 @@ END $$;
 `, adminRole, pw)
 	var last error
 	for i := 0; i < 15; i++ {
-		cmd := exec.CommandContext(ctx, "runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-f", "-")
+		cmd := procgroup.CommandContext(ctx, "runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-f", "-")
 		cmd.Stdin = strings.NewReader(sql)
 		cmd.Dir = "/"
 		b, err := cmd.CombinedOutput()
