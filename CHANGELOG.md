@@ -3,6 +3,7 @@
 Release notes live in [`docs/releases`](docs/releases), one file per version; the GitHub release text is
 taken from them. Newest first.
 
+- [0.2.40](docs/releases/v0.2.40.md): Custom domains: a project's own domain (CNAME or A, TXT check) serves its published production site, with certificates on demand.
 - [0.2.39](docs/releases/v0.2.39.md): One MCP contract for both managed starters (buildytech/mcp), a recommended token preset, and the content editor for every kind of entry.
 - [0.2.38](docs/releases/v0.2.38.md): MCP clients on the desktop reach a managed site's `/mcp` through the local preview name.
 - [0.2.37](docs/releases/v0.2.37.md): Security release: no Cursor key in the agent's shell, its own PID namespace, provider keys out of the environment, sign-out and two-factor sign-in.
