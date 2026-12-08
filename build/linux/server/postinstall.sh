@@ -8,6 +8,10 @@ fi
 mkdir -p /var/lib/vibechat
 chown vibechat:vibechat /var/lib/vibechat
 chmod 0700 /var/lib/vibechat
+# Pi provider keys: one 0600 file per key, read once at start (docs/operations/hardening.md).
+mkdir -p /etc/vibechat/credentials
+chown root:vibechat /etc/vibechat/credentials
+chmod 0750 /etc/vibechat/credentials
 # The pinned Go toolchain for Go templ projects (/opt/vibechat/go; a no-op when it is current). It needs
 # dl.google.com in the egress allowlist; without it the server runs and `vibechat-server doctor` says what is missing.
 if [ -x /usr/bin/vibechat-server ]; then
