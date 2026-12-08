@@ -318,3 +318,38 @@ func TestSameSiteGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestHelloIsMinimalForStrangersOnTheOwnersDomain(t *testing.T) {
+	s := pinned(t)
+	tok, _ := auth.NewToken()
+	ta := auth.NewTokenAuth(tok)
+	h := host.New(host.Options{Seam: s, Version: "0.2.0", InstanceID: "0123456789abcdef0123456789abcdef", PreviewPort: 18121, Tickets: ta})
+	studio := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("studio")) })
+	srv := httptest.NewServer(apiHandlerOpts(s, h, ta, studio, browserOpts{Hosts: []string{"studio.example.com"}, Login: true}))
+	t.Cleanup(srv.Close)
+	res, body := call(t, "GET", srv.URL+"/runtime/v1/host/hello", map[string]string{"Host": "studio.example.com"})
+	if res.StatusCode != 200 || strings.TrimSpace(body) != `{"ok":true,"status":"ok"}` {
+		t.Fatalf("stranger hello: %d %s", res.StatusCode, body)
+	}
+	res, body = call(t, "GET", srv.URL+"/runtime/v1/host/hello", map[string]string{"Host": "studio.example.com", "Authorization": "Bearer " + tok})
+	if res.StatusCode != 200 || !strings.Contains(body, `"instanceId"`) {
+		t.Fatalf("owner hello: %d %s", res.StatusCode, body)
+	}
+	res, body = call(t, "GET", srv.URL+"/runtime/v1/host/hello", nil) // loopback: the desktop app before sign-in
+	if res.StatusCode != 200 || !strings.Contains(body, `"serverVersion"`) {
+		t.Fatalf("tunnel hello: %d %s", res.StatusCode, body)
+	}
+	for _, p := range []string{"/runtime/v1/projects", "/auth/status", "/auth/sessions/revoke-all", "/auth/totp/setup"} {
+		res, _ = call(t, "POST", srv.URL+p, map[string]string{"Host": "studio.example.com"})
+		if p == "/runtime/v1/projects" {
+			res, _ = call(t, "GET", srv.URL+p, map[string]string{"Host": "studio.example.com"})
+		}
+		if res.StatusCode != 401 {
+			t.Fatalf("%s without a session: %d", p, res.StatusCode)
+		}
+	}
+	res, _ = call(t, "POST", srv.URL+auth.LogoutPath, map[string]string{"Host": "studio.example.com", "Sec-Fetch-Site": "same-origin"})
+	if res.StatusCode != 200 {
+		t.Fatalf("logout without a session: %d", res.StatusCode)
+	}
+}

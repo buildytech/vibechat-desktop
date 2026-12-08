@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -99,20 +100,38 @@ func apiHandler(s host.Seam, seam http.Handler, ta *auth.TokenAuth, studio http.
 type browserOpts struct {
 	Hosts []string
 	Login bool
+	// TrustedProxies: peers whose X-Forwarded-For names the client of a sign-in attempt (VIBECHAT_TRUSTED_PROXIES).
+	TrustedProxies []netip.Prefix
 }
 
 func apiHandlerOpts(s host.Seam, seam http.Handler, ta *auth.TokenAuth, studio http.Handler, o browserOpts) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(s.Auth.SessionPath, ta.SessionHandler())
 	if o.Login {
-		mux.Handle(auth.LoginPath, ta.LoginHandler(o.Hosts))
+		mux.Handle(auth.LoginPath, ta.LoginHandlerOpts(auth.LoginOptions{Hosts: o.Hosts, TrustedProxies: o.TrustedProxies}))
 	}
+	ta.SessionRoutes(mux, o.Login)
 	mux.Handle("/", host.Middleware(s.Prefix, seam)(studio))
 	hello := s.Prefix + "/host/hello"
 	public := func(r *http.Request) bool {
-		return (r.URL.Path == hello && r.Method == http.MethodGet) || r.URL.Path == s.Auth.SessionPath || (o.Login && r.URL.Path == auth.LoginPath)
+		return (r.URL.Path == hello && r.Method == http.MethodGet) || r.URL.Path == s.Auth.SessionPath ||
+			(o.Login && r.URL.Path == auth.LoginPath) || r.URL.Path == auth.LogoutPath
 	}
-	inner := auth.MiddlewareHosts(ta, s.Prefix, public, o.Hosts, mux)
+	guarded := auth.MiddlewareHosts(ta, s.Prefix, public, o.Hosts, mux)
+	// hello without a session on one of the owner's domains (the edge's /healthz) says only that the server is up:
+	// no version, instance id or capabilities for strangers. On a loopback Host (the desktop app's tunnel, the
+	// provisioning check) it stays the full HostHello the app needs before it signs in.
+	inner := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == hello && r.Method == http.MethodGet && !auth.LoopbackHost(r.Host) && auth.AllowedHost(r.Host, o.Hosts) {
+			if _, err := ta.Authenticate(r); err != nil {
+				w.Header().Set("content-type", "application/json")
+				w.Header().Set("cache-control", "no-store")
+				_, _ = w.Write([]byte(`{"ok":true,"status":"ok"}` + "\n"))
+				return
+			}
+		}
+		guarded.ServeHTTP(w, r)
+	}))
 	if o.Login || len(o.Hosts) > 0 {
 		inner = sameSiteGuard(inner)
 	}
@@ -168,6 +187,16 @@ func crossOriginRefused(r *http.Request) bool {
 	return err != nil || !strings.EqualFold(u.Host, r.Host)
 }
 
+// previewFrameSources are the origins the Studio may frame: the loopback preview gateway and per-project ports (the
+// desktop app's tunnel) and, with a public suffix, https://*.<suffix> (ADR 0018).
+func previewFrameSources(publicSuffix string) []string {
+	src := []string{"http://*.localhost:*", "http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"}
+	if publicSuffix != "" {
+		src = append(src, "https://*."+publicSuffix)
+	}
+	return src
+}
+
 func splitHosts(v string) []string {
 	var out []string
 	for _, h := range strings.Split(v, ",") {
@@ -185,6 +214,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	previewListen := fs.String("preview-listen", envOr("VIBECHAT_PREVIEW_LISTEN", defaultPreviewListen), "preview gateway address (loopback only)")
 	allowedHosts := fs.String("allowed-host", os.Getenv("VIBECHAT_ALLOWED_HOSTS"), "private-browser: comma-separated domain(s) served by your TLS reverse proxy")
 	previewSuffix := fs.String("preview-public-suffix", os.Getenv("VIBECHAT_PREVIEW_PUBLIC_SUFFIX"), "private-browser: previews also answer https://<id>.<suffix>/ behind your TLS edge (ADR 0018), e.g. preview.app.example.com")
+	trustedProxies := fs.String("trusted-proxies", os.Getenv("VIBECHAT_TRUSTED_PROXIES"), "private-browser: comma-separated addresses/prefixes of the TLS edge whose X-Forwarded-For names the client (sign-in rate limit), e.g. 127.0.0.1 behind a local forwarder")
 	browserLogin := fs.Bool("browser-login", os.Getenv("VIBECHAT_BROWSER_LOGIN") == "1", "private-browser: sign in with the host token in a browser form (/auth/login)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -209,6 +239,9 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	}
 	ta, err := auth.LoadTokenAuth(p.tokenHash())
 	if err != nil {
+		return fail(err)
+	}
+	if err := ta.UseTOTPFile(filepath.Join(filepath.Dir(p.tokenHash()), "totp.json")); err != nil {
 		return fail(err)
 	}
 	id, err := instanceID(p)
@@ -295,11 +328,19 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		return fail(err)
 	}
 	// No WriteTimeout: the event stream (SSE) and a long agent run stay open; idle keep-alives close.
-	bo := browserOpts{Hosts: splitHosts(*allowedHosts), Login: *browserLogin}
-	if bo.Login || len(bo.Hosts) > 0 {
-		log.Printf("private-browser: hosts %v, browser sign-in %v", bo.Hosts, bo.Login)
+	trusted, err := auth.ParseTrustedProxies(*trustedProxies)
+	if err != nil {
+		apiLn.Close()
+		gwLn.Close()
+		return fail(fmt.Errorf("trusted proxies: %w", err))
 	}
-	api := &http.Server{Handler: apiHandlerOpts(seam, h, ta, webapp.Handler(assets.Frontend()), bo), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	bo := browserOpts{Hosts: splitHosts(*allowedHosts), Login: *browserLogin, TrustedProxies: trusted}
+	if bo.Login || len(bo.Hosts) > 0 {
+		log.Printf("private-browser: hosts %v, browser sign-in %v, trusted proxies %v, two-factor %v", bo.Hosts, bo.Login, bo.TrustedProxies, ta.TOTPEnabled())
+	}
+	site := assets.Frontend()
+	studio := webapp.WithCSP(webapp.Handler(site), webapp.CSP(site, previewFrameSources(gw.PublicSuffix())))
+	api := &http.Server{Handler: apiHandlerOpts(seam, h, ta, studio, bo), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	pv := &http.Server{Handler: gw.Gateway(), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 2)
 	go func() { errc <- api.Serve(apiLn) }()

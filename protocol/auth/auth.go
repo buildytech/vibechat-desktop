@@ -19,6 +19,7 @@ import (
 	"html"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -82,6 +83,9 @@ type TokenAuth struct {
 	mu       sync.Mutex
 	tickets  map[string]time.Time
 	sessions map[string]time.Time
+
+	// totp is the optional second factor of the browser sign-in (totp.go); nil = off.
+	totp *totpStore
 }
 
 // LoadTokenAuth reads the token hash written by WriteTokenHash. The file must not be readable by others.
@@ -179,9 +183,7 @@ func (a *TokenAuth) redeem(ticket string) (string, bool) {
 			delete(a.sessions, k)
 		}
 	}
-	s := randomID()
-	a.sessions[s] = now.Add(SessionTTL)
-	return s, true
+	return a.openSessionLocked(now), true
 }
 
 // SessionHandler is GET /auth/session?ticket=…[&next=/path]: a valid ticket sets the session cookie and moves on to
@@ -197,7 +199,7 @@ func (a *TokenAuth) SessionHandler() http.Handler {
 			writeError(w, http.StatusUnauthorized, "this sign-in link has expired: reconnect from the VibeChat app")
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: s, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, sessionCookie(r, s))
 		WriteSignedInPage(w, r.URL.Query().Get(NextParam))
 	})
 }
@@ -328,24 +330,45 @@ const LoginPath = "/auth/login"
 const loginHTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VibeChat: sign in</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem}input,button{font:inherit;padding:.5rem .7rem;width:100%;box-sizing:border-box;margin:.4rem 0}</style></head>
 <body><h1>Sign in</h1><p>Paste the host token of this server (shown once by <code>vibechat-server token new</code>).</p>
-<form method="post" action="/auth/login"><input name="token" type="password" autocomplete="current-password" required autofocus><button>Sign in</button></form>{{msg}}</body></html>`
+<form method="post" action="/auth/login"><input name="token" type="password" autocomplete="current-password" required autofocus>{{otp}}<button>Sign in</button></form>{{msg}}</body></html>`
 
-// LoginHandler serves LoginPath: GET shows the form, POST checks the token (constant time, at most 5 tries a minute
-// for the whole server) and sets the session cookie like a redeemed ticket. hosts are the server's own domains.
+const loginOTPField = `<label>One-time code (authenticator app) or a recovery code<input name="code" autocomplete="one-time-code" required></label>`
+
+// LoginOptions configure LoginPath.
+type LoginOptions struct {
+	// Hosts are the server's own domains (an Origin naming one of them is same-origin behind a TLS proxy).
+	Hosts []string
+	// TrustedProxies are the peers whose X-Forwarded-For is believed (the TLS edge, or 127.0.0.1 when the edge reaches
+	// the server through a local forwarder); from any other peer the header is ignored and the peer address counts.
+	TrustedProxies []netip.Prefix
+}
+
+// LoginHandler is LoginHandlerOpts with the named hosts only (no trusted proxy).
 func (a *TokenAuth) LoginHandler(hosts []string) http.Handler {
-	var mu sync.Mutex
-	var window time.Time
-	tries := 0
+	return a.LoginHandlerOpts(LoginOptions{Hosts: hosts})
+}
+
+// LoginHandlerOpts serves LoginPath: GET shows the form, POST checks the token (constant time) and, when the second
+// factor is on, a TOTP or recovery code, then sets the session cookie like a redeemed ticket. Attempts are limited per
+// client address (5 a minute; ClientIP) and for the whole server (30 a minute).
+func (a *TokenAuth) LoginHandlerOpts(o LoginOptions) http.Handler {
+	hosts := o.Hosts
+	lim := newLimiter(5, 30, time.Minute, a.now)
 	page := func(w http.ResponseWriter, code int, msg string) {
 		w.Header().Set("cache-control", "no-store")
 		w.Header().Set("content-type", "text/html; charset=utf-8")
 		w.Header().Set("x-frame-options", "DENY")
+		w.Header().Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		w.WriteHeader(code)
 		extra := ""
 		if msg != "" {
 			extra = "<p><strong>" + html.EscapeString(msg) + "</strong></p>"
 		}
-		_, _ = w.Write([]byte(strings.Replace(loginHTML, "{{msg}}", extra, 1)))
+		otp := ""
+		if a.TOTPEnabled() {
+			otp = loginOTPField
+		}
+		_, _ = w.Write([]byte(strings.NewReplacer("{{msg}}", extra, "{{otp}}", otp).Replace(loginHTML)))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -357,23 +380,16 @@ func (a *TokenAuth) LoginHandler(hosts []string) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "GET or POST")
 			return
 		}
-		if o := r.Header.Get("Origin"); o != "" {
+		if origin := r.Header.Get("Origin"); origin != "" {
 			// same origin: the Host of this request, or one of the server's own domains (behind a TLS proxy that
 			// passes a loopback Host on)
-			if u, err := url.Parse(o); err != nil || !(strings.EqualFold(u.Host, r.Host) || (u.Hostname() != "" && AllowedHost(u.Hostname(), hosts) && !LoopbackHost(u.Hostname()))) {
+			if u, err := url.Parse(origin); err != nil || !(strings.EqualFold(u.Host, r.Host) || (u.Hostname() != "" && AllowedHost(u.Hostname(), hosts) && !LoopbackHost(u.Hostname()))) {
 				writeError(w, http.StatusForbidden, "cross-site sign-in refused")
 				return
 			}
 		}
-		mu.Lock()
-		now := a.now()
-		if now.Sub(window) > time.Minute {
-			window, tries = now, 0
-		}
-		tries++
-		over := tries > 5
-		mu.Unlock()
-		if over {
+		if !lim.allow(ClientIP(r, o.TrustedProxies)) {
+			w.Header().Set("retry-after", "60")
 			page(w, http.StatusTooManyRequests, "Too many attempts: wait a minute.")
 			return
 		}
@@ -383,11 +399,12 @@ func (a *TokenAuth) LoginHandler(hosts []string) http.Handler {
 			page(w, http.StatusUnauthorized, "Wrong token.")
 			return
 		}
-		s := randomID()
-		a.mu.Lock()
-		a.sessions[s] = now.Add(SessionTTL)
-		a.mu.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: s, Path: "/", HttpOnly: true, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", SameSite: http.SameSiteStrictMode})
+		if a.TOTPEnabled() && !a.totp.check(r.PostForm.Get("code"), a.now()) {
+			page(w, http.StatusUnauthorized, "Wrong or missing one-time code.")
+			return
+		}
+		s := a.openSession()
+		http.SetCookie(w, sessionCookie(r, s))
 		WriteSignedInPage(w, "/")
 	})
 }
