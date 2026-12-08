@@ -182,6 +182,9 @@ func TestBuildingPageWaitUi(t *testing.T) {
 			t.Fatalf("building page: missing %q", want)
 		}
 	}
+	if strings.Contains(buildingPage, "BUILDY_LOCALES") || !strings.Contains(buildingPage, `"ru":{`) || !strings.Contains(buildingPage, `"en":{`) {
+		t.Fatal("building page: the locales were not put into the script")
+	}
 	if strings.Contains(buildingPage, "percent complete") || strings.Contains(buildingPage, "% complete") {
 		t.Fatal("building page must not invent a percentage")
 	}

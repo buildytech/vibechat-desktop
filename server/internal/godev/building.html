@@ -77,19 +77,8 @@
   <script>
     (function () {
       var ru = String(navigator.language || "").toLowerCase().indexOf("ru") === 0;
-      var copy = ru ? {
-        title: "Собираем Go-сайт",
-        step: "templ generate, go build",
-        elapsedBefore: "Прошло ",
-        hint: "Страница обновится сама. Обычно это занимает полторы–две минуты.",
-        docTitle: "Сборка…"
-      } : {
-        title: "Building the Go site",
-        step: "templ generate, go build",
-        elapsedBefore: "Elapsed ",
-        hint: "This page reloads by itself. It usually takes one to two minutes.",
-        docTitle: "Building…"
-      };
+      var locales = /*BUILDY_LOCALES*/{};
+      var copy = ru ? locales.ru : locales.en;
       document.documentElement.lang = ru ? "ru" : "en";
       document.title = copy.docTitle;
       document.querySelectorAll("[data-i18n]").forEach(function (el) {

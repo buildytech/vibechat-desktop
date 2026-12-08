@@ -220,7 +220,7 @@ func TestSummarize(t *testing.T) {
 	if got := Summarize(long); len(got) > ErrorCap+4 || !strings.HasSuffix(got, "…") || strings.ContainsRune(got, '\uFFFD') {
 		t.Errorf("long head: %d bytes", len(got))
 	}
-	tail := strings.Repeat("ё", ErrorCap)
+	tail := strings.Repeat("\u0451", ErrorCap)
 	if got := Summarize(tail); len(got) > ErrorCap+4 || !strings.HasPrefix(got, "…") || strings.ContainsRune(got, '\uFFFD') {
 		t.Errorf("long tail: %d bytes", len(got))
 	}

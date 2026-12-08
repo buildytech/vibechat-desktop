@@ -9,7 +9,7 @@ func TestSettingsLabel(t *testing.T) {
 		want string
 	}{
 		{map[string]string{}, "Settings…"},
-		{map[string]string{"LANG": "ru_RU.UTF-8"}, "Настройки…"},
+		{map[string]string{"LANG": "ru_RU.UTF-8"}, "\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438\u2026"},
 		{map[string]string{"LANG": "en_US.UTF-8"}, "Settings…"},
 		{map[string]string{"LC_ALL": "en_GB.UTF-8", "LANG": "ru_RU.UTF-8"}, "Settings…"},
 	} {

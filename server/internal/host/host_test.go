@@ -43,7 +43,7 @@ func mustProject(t *testing.T, e testEnv, name string) map[string]any {
 
 func TestProjectsAndFiles(t *testing.T) {
 	e := newEnv(t, pinnedSeam(t), true)
-	p := mustProject(t, e, "Мой лендинг")
+	p := mustProject(t, e, "\u041c\u043e\u0439 \u043b\u0435\u043d\u0434\u0438\u043d\u0433")
 	id := p["id"].(string)
 	if _, out := call(t, e.host, "GET", "/projects", nil); len(out["projects"].([]any)) != 1 {
 		t.Fatal(out)
@@ -71,7 +71,7 @@ func TestProjectsAndFiles(t *testing.T) {
 	if code, _ := call(t, e.host, "POST", "/projects/"+id+"/delete", map[string]any{"confirmName": "nope"}); code != 400 {
 		t.Fatal("delete without confirm")
 	}
-	if code, _ := call(t, e.host, "POST", "/projects/"+id+"/delete", map[string]any{"confirmName": "Мой лендинг"}); code != 200 {
+	if code, _ := call(t, e.host, "POST", "/projects/"+id+"/delete", map[string]any{"confirmName": "\u041c\u043e\u0439 \u043b\u0435\u043d\u0434\u0438\u043d\u0433"}); code != 200 {
 		t.Fatal("delete")
 	}
 	if entries, _ := os.ReadDir(filepath.Join(e.dir, "projects")); len(entries) != 0 {

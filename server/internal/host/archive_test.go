@@ -59,7 +59,7 @@ func zipEntries(t *testing.T, raw []byte) map[string]string {
 // project) are never followed or stored.
 func TestProjectArchive(t *testing.T) {
 	e := newEnv(t, pinnedSeam(t), false)
-	p := mustProject(t, e, "Мой лендинг")
+	p := mustProject(t, e, "\u041c\u043e\u0439 \u043b\u0435\u043d\u0434\u0438\u043d\u0433")
 	id := p["id"].(string)
 	sp, err := e.host.opts.Store.Project(id)
 	if err != nil {

@@ -10,7 +10,7 @@ func TestCheckFormat(t *testing.T) {
 	if err := CheckFormat(good); err != nil {
 		t.Fatalf("good key rejected: %v", err)
 	}
-	for _, bad := range []string{"", good[:50] + " " + good[50:], good[:50] + "\n" + good[50:], good[:50] + "\u200b" + good[50:], "ке" + good, "a\x00b"} {
+	for _, bad := range []string{"", good[:50] + " " + good[50:], good[:50] + "\n" + good[50:], good[:50] + "\u200b" + good[50:], "\u043a\u0435" + good, "a\x00b"} {
 		if err := CheckFormat(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}

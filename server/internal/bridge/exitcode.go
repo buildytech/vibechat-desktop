@@ -8,7 +8,7 @@ import (
 
 // ntstatus are the Windows process exit codes of a crash (NTSTATUS), with what they mean for the bridge.
 var ntstatus = map[uint32]string{
-	0xC000001D: "STATUS_ILLEGAL_INSTRUCTION: CPU не поддерживает инструкции рантайма bridge (AVX/AVX2), нужна baseline-сборка",
+	0xC000001D: "STATUS_ILLEGAL_INSTRUCTION: " + message("illegal_instruction"),
 	0xC0000005: "STATUS_ACCESS_VIOLATION: the bridge crashed (memory access); antivirus injection or a damaged file",
 	0xC0000135: "STATUS_DLL_NOT_FOUND: a system DLL the bridge needs is missing",
 	0xC0000139: "STATUS_ENTRYPOINT_NOT_FOUND: Windows is too old for the bridge runtime",
@@ -28,7 +28,7 @@ func DescribeExit(st *os.ProcessState) string {
 	if code == -1 { // killed by a signal (Unix)
 		s := st.String()
 		if strings.Contains(s, "illegal instruction") {
-			return s + " — CPU не поддерживает инструкции рантайма bridge (AVX/AVX2), нужна baseline-сборка"
+			return s + " — " + message("illegal_instruction")
 		}
 		return s
 	}

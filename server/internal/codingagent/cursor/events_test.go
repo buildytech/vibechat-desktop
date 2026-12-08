@@ -61,9 +61,9 @@ func TestTranslateSandboxProbeRun(t *testing.T) {
 }
 
 func TestClipKeepsUTF8(t *testing.T) {
-	s := strings.Repeat("я", 200)
+	s := strings.Repeat("\u044f", 200)
 	c := clip(s, 101)
-	if !strings.HasSuffix(c, "…") || !strings.HasPrefix(c, "я") {
+	if !strings.HasSuffix(c, "…") || !strings.HasPrefix(c, "\u044f") {
 		t.Fatal(c)
 	}
 	for _, r := range c {

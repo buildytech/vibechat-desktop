@@ -145,7 +145,7 @@ func postZip(t *testing.T, h http.Handler, id string, raw []byte, contentType st
 
 func TestImportZipSvelteAndReact(t *testing.T) {
 	e := importEnv(t)
-	id, dir := mustEmptyProject(t, e, "Импорт svelte")
+	id, dir := mustEmptyProject(t, e, "\u0418\u043c\u043f\u043e\u0440\u0442 svelte")
 	rec := postZip(t, e.host, id, packZip(t, validSvelteFiles()), "")
 	if rec.Code != 200 {
 		t.Fatalf("svelte import: %d %s", rec.Code, rec.Body.String())
@@ -166,7 +166,7 @@ func TestImportZipSvelteAndReact(t *testing.T) {
 		t.Fatalf("template id %s", p.TemplateID)
 	}
 
-	id2, dir2 := mustEmptyProject(t, e, "Импорт react")
+	id2, dir2 := mustEmptyProject(t, e, "\u0418\u043c\u043f\u043e\u0440\u0442 react")
 	rec = postZip(t, e.host, id2, packZip(t, validReactFiles()), "")
 	if rec.Code != 200 {
 		t.Fatalf("react import: %d %s", rec.Code, rec.Body.String())
@@ -182,7 +182,7 @@ func TestImportZipSvelteAndReact(t *testing.T) {
 
 func TestImportZipRejectsNonEmpty(t *testing.T) {
 	e := importEnv(t)
-	id, dir := mustEmptyProject(t, e, "Не пустой")
+	id, dir := mustEmptyProject(t, e, "\u041d\u0435 \u043f\u0443\u0441\u0442\u043e\u0439")
 	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestImportZipRejectsPostinstallAndUnknownPackage(t *testing.T) {
 		t.Fatalf("postinstall: %d %s", rec.Code, rec.Body.String())
 	}
 
-	id, _ = mustEmptyProject(t, e, "чужой пакет")
+	id, _ = mustEmptyProject(t, e, "\u0447\u0443\u0436\u043e\u0439 \u043f\u0430\u043a\u0435\u0442")
 	files = validSvelteFiles()
 	files["package.json"] = `{
   "name": "bad",
@@ -288,7 +288,7 @@ func TestImportZipUnwrapsRootFolder(t *testing.T) {
 
 func TestEmptyProjectHasNoFiles(t *testing.T) {
 	e := importEnv(t)
-	id, dir := mustEmptyProject(t, e, "Пустой")
+	id, dir := mustEmptyProject(t, e, "\u041f\u0443\u0441\u0442\u043e\u0439")
 	code, out := call(t, e.host, "GET", "/projects/"+id+"/files", nil)
 	if code != 200 {
 		t.Fatal(code, out)

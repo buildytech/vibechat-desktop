@@ -1,0 +1,3 @@
+{
+  "illegal_instruction": "CPU не поддерживает инструкции рантайма bridge (AVX/AVX2), нужна baseline-сборка"
+}

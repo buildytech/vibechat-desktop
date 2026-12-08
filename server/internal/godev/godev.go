@@ -11,7 +11,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -303,7 +304,35 @@ func (l *loop) stop() {
 }
 
 //go:embed building.html
-var buildingPage string
+var buildingTemplate string
+
+// The wait page's texts live in locales/<lang>.json (the page picks ru or en by the browser's language); they are
+// put into the page's script once, as one JSON object keyed by language.
+//
+//go:embed locales/*.json
+var buildingLocales embed.FS
+
+var buildingPage = renderBuildingPage()
+
+func renderBuildingPage() string {
+	all := map[string]map[string]string{}
+	for _, lang := range []string{"en", "ru"} {
+		raw, err := buildingLocales.ReadFile("locales/" + lang + ".json")
+		if err != nil {
+			panic(err)
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			panic(err)
+		}
+		all[lang] = m
+	}
+	js, err := json.Marshal(all) // escapes <, > and & for the script context
+	if err != nil {
+		panic(err)
+	}
+	return strings.Replace(buildingTemplate, "/*BUILDY_LOCALES*/{}", string(js), 1)
+}
 
 // serveBuilding answers 503 with a self-reloading wait page while the first build runs.
 func (l *loop) serveBuilding() {

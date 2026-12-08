@@ -1,0 +1,7 @@
+{
+  "title": "Building the Go site",
+  "step": "templ generate, go build",
+  "elapsedBefore": "Elapsed ",
+  "hint": "This page reloads by itself. It usually takes one to two minutes.",
+  "docTitle": "Building…"
+}
