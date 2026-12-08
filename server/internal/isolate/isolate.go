@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -391,5 +392,6 @@ func RustEnv(cache string, bins []string) []string {
 		"PATH=" + path,
 		"CARGO_TERM_COLOR=never",
 		"CARGO_TERM_PROGRESS_WHEN=never",
+		"CARGO_BUILD_JOBS=" + strconv.Itoa(CargoJobs()),
 	}
 }

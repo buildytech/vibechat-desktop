@@ -76,6 +76,13 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	framework := im.Framework
+	if im.Template.Tool == "cargo" {
+		if err := rustRoom(p.Path); err != nil {
+			_ = wipeImportedFiles(p.Path)
+			fail(err)
+			return
+		}
+	}
 	if err := gitx.CommitAll(r.Context(), p.Path, "Import ZIP ("+framework+")"); err != nil {
 		_ = wipeImportedFiles(p.Path)
 		WriteError(w, http.StatusInternalServerError, "Could not commit the import: "+err.Error())

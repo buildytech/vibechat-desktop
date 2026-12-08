@@ -15,6 +15,8 @@ host. The setup wizard builds exactly that.
 | Memory | 2 GiB (the wizard refuses below 1800 MiB) | the container gets 75 % of the host's memory, at most 4 GiB. A 2 GiB host leaves about 1.5 GiB, which is not enough to compile large Go packages: plan **3 GiB or more for the container** for such sites ([troubleshooting](../operations/troubleshooting.md#go-build-killed-out-of-memory)) |
 | CPU | 1 | the container gets `min(2, nproc)` CPUs |
 | Disk | 18 GiB free on `/var/lib` (20 GiB without swap) | an 18 GiB btrfs pool file holds the container's 15 GiB root disk; a host without swap gets a 2 GiB swap file |
+| Rust sites | 4 GiB of memory (or swap) and 5 GiB free disk for the first one | a cold build of a Laravel Rust site peaks at 2.0-2.6 GiB; Cargo runs 1 job below 3 GiB of memory and 2 above (`CARGO_BUILD_JOBS` in the server's environment overrides it). The first Rust project brings the toolchain (~0.8 GiB) and crates (~0.9 GiB), each project its debug (~1.4 GiB) and release (~1.1 GiB) builds: a Rust ZIP import is refused with a clear message below 5 GiB free (3 GiB once Rust is installed). The wizard warns below 4 GiB of memory |
+| By hand (option B) | 2 GiB of memory, 10 GiB free disk | more for Rust sites, as above |
 
 ## Option A: the setup wizard
 

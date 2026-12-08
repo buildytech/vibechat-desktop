@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -246,7 +247,8 @@ func Agent(rustCache string, rustRoots []string, cargoReady bool, goCache, tools
 			addRead(r)
 		}
 		addRead(isolate.CargoHome(rustCache))
-		t.Env = append(t.Env, "CARGO_HOME="+isolate.CargoHome(rustCache), "CARGO_NET_OFFLINE=true", "CARGO_TERM_COLOR=never")
+		t.Env = append(t.Env, "CARGO_HOME="+isolate.CargoHome(rustCache), "CARGO_NET_OFFLINE=true", "CARGO_TERM_COLOR=never",
+			"CARGO_BUILD_JOBS="+strconv.Itoa(isolate.CargoJobs()))
 		t.Cargo = cargoReady
 		// Set whether or not Rust is installed yet: the bridge keeps the environment it started with, and Rust may
 		// arrive with the first Cargo project afterwards.

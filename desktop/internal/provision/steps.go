@@ -189,6 +189,9 @@ fi
 disk="$(df -Pm /var/lib | awk 'NR == 2 {print $4}')"
 [ "$disk" -ge "$need" ] || refuse "at least $((need / 1024)) GiB free on /var/lib is required ($why), this server has $disk MiB"
 echo "preflight: $PRETTY_NAME, $arch, $cpu CPU, $mem MiB memory, $disk MiB free"
+if [ "$mem" -lt 4000 ]; then
+	echo "warn: $mem MiB of memory: enough for Go and Vite sites; Rust sites (Laravel Rust) want 4 GiB, here their builds run one job at a time on swap and take several minutes"
+fi
 `
 
 func (w *wizard) preflight(ctx context.Context) (bool, error) {
@@ -198,6 +201,12 @@ func (w *wizard) preflight(ctx context.Context) (bool, error) {
 	}
 	switch res.Code {
 	case 0:
+		for _, l := range strings.Split(string(res.Stdout), "\n") {
+			if msg, ok := strings.CutPrefix(l, "warn: "); ok {
+				w.h.Log("provision: preflight: warning: " + msg)
+				w.h.Progress(StepPreflight, Running, "Warning: "+msg)
+			}
+		}
 		return true, nil
 	case refuseExit:
 		msg := strings.TrimSpace(strings.TrimPrefix(lastLine(res.Stderr), "refuse:"))

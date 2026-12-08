@@ -28,7 +28,8 @@ the release tooling. The interface itself, BuildY Studio, comes in as a submodul
 ## Quick start
 
 1. **Get a server**: a Debian 13 x86_64 VPS with at least 2 GiB RAM and 18 GiB free disk (3 GiB RAM or more if you
-   build large Go sites, see [Troubleshooting](docs/operations/troubleshooting.md#go-build-killed-out-of-memory)).
+   build large Go sites, see [Troubleshooting](docs/operations/troubleshooting.md#go-build-killed-out-of-memory);
+   4 GiB RAM or swap and 5 GiB more free disk for Rust sites, see the [server guide](docs/getting-started/server.md#requirements)).
 2. **Install the desktop app** from the
    [latest release](https://github.com/buildytech/vibechat-desktop/releases/latest):
    [desktop guide](docs/getting-started/desktop.md).
