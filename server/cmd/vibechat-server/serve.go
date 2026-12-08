@@ -190,7 +190,7 @@ func crossOriginRefused(r *http.Request) bool {
 // previewFrameSources are the origins the Studio may frame: the loopback preview gateway and per-project ports (the
 // desktop app's tunnel) and, with a public suffix, https://*.<suffix> (ADR 0018).
 func previewFrameSources(publicSuffix string) []string {
-	src := []string{"http://*.localhost:*", "http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"}
+	src := []string{"http://*.localhost:*", "http://localhost:*", "http://127.0.0.1:*"}
 	if publicSuffix != "" {
 		src = append(src, "https://*."+publicSuffix)
 	}
