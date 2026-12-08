@@ -61,7 +61,9 @@ Every save bumps the entry's version and keeps a revision. A strict mode answers
 Project settings → Managed mode → **Connect agent** issues, lists and revokes tokens and shows a ready MCP
 configuration. The site must be reachable by the agent: on a web Studio with `--preview-public-suffix` its public
 origin is `https://<projectId>.<suffix>`, so the endpoint is `https://<projectId>.<suffix>/mcp`. Send the token as
-`Authorization: Bearer <token>`. Keep it in an environment variable of the client, not in a config file.
+`Authorization: Bearer <token>`. Keep it in an environment variable of the client, not in a config file. On the
+desktop, a client on the same machine (Cursor) can use the local preview name, `http://<projectId>.preview.localhost:<port>/mcp`
+(since 0.2.38: `/mcp` and `/api/v1` pass there without the preview's grant; the site checks the token).
 
 Example for a client that reads TOML (Codex style):
 

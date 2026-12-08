@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -86,6 +87,35 @@ func TestGatewayRoutesByHost(t *testing.T) {
 	} {
 		if code, _ := get(t, bare, h+"/", map[string]string{"Sec-Fetch-Site": "same-origin"}); code != 404 {
 			t.Errorf("%s: %d, want 404", h, code)
+		}
+	}
+	// An MCP client on this machine (Cursor) posts to the site's API on the local name with its bearer token and
+	// no grant, cookie or Origin: it reaches the site, which checks the token. A preview cookie is never passed on.
+	for _, pth := range []string{"/mcp", "/api/v1/entries"} {
+		req, _ := http.NewRequest("POST", originA+pth, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+		req.Header.Set("Authorization", "Bearer bty_test")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", cookieName+"=x; "+cookieName+"_lax=y; site_session=s")
+		res, err := bare.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		body := string(raw)
+		if res.StatusCode != 200 || !strings.Contains(body, "page "+pth) || strings.Contains(body, cookieName) || !strings.Contains(body, "site_session=s") {
+			t.Fatalf("local site API %s: %d %s", pth, res.StatusCode, body)
+		}
+	}
+	for _, pth := range []string{"/", "/admin", "/mcp/../admin", "/api/v2"} {
+		req, _ := http.NewRequest("POST", originA+pth, nil)
+		res, err := bare.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 403 {
+			t.Fatalf("local %s without grant or cookie: %d, want 403", pth, res.StatusCode)
 		}
 	}
 	m.Stop(a)

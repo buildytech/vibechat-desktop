@@ -916,9 +916,12 @@ func (s *server) handler() http.Handler {
 				http.SetCookie(w, c)
 			}
 		}
-		if !ok && public && siteAPIPath(r) {
+		if !ok && siteAPIPath(r) {
 			// The site's own API (managed mode, ADR 0017/0018): /mcp and /api/v1 reach the site without the preview's
-			// session, which enforces its own bearer tokens and public read rules.
+			// session, which enforces its own bearer tokens and public read rules. On a public name and on the local
+			// names alike (an MCP client such as Cursor on the desktop posts to http://<id>.preview.localhost:<port>/mcp
+			// with a bearer token, no grant, cookie or Origin); the Host was checked above and the director drops the
+			// preview's cookies.
 			rp.ServeHTTP(w, r)
 			return
 		}

@@ -123,8 +123,9 @@ func TestPublicGateway(t *testing.T) {
 			t.Errorf("%s without session: %d, want 403", pth, res.StatusCode)
 		}
 	}
-	if res, _ := do(a+".preview.localhost:"+ps, "/api/v1/entries", nil); res.StatusCode != 403 {
-		t.Errorf("site API on the tunnel name without a session: %d", res.StatusCode)
+	// The site's API answers on the tunnel name too (an MCP client on the desktop): the site checks its tokens.
+	if res, _ := do(a+".preview.localhost:"+ps, "/api/v1/entries", nil); res.StatusCode != 200 {
+		t.Errorf("site API on the tunnel name: %d", res.StatusCode)
 	}
 	// The tunnel name keeps the same-origin rule (browser headers cannot be forged through the SSH tunnel's origin).
 	if res, _ := do(a+".preview.localhost:"+ps, "/", map[string]string{"Sec-Fetch-Site": "same-origin"}); res.StatusCode != 200 {

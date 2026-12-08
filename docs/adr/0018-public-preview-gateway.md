@@ -46,7 +46,9 @@ recommended; see [preview domain](../operations/preview-domain.md).
    /api/v1` reads. Only a clean path counts: `..` segments, `//`, a backslash or an encoded slash, dot or backslash
    keep the request behind the preview's auth, so a later normalization by the site cannot turn `/api/v1/../admin`
    into an unauthenticated `/admin`. The preview's cookies are still stripped before the site. Everything else on the
-   preview name stays behind the grant or cookie; the tunnel names are unchanged. Consequence: an agent with a site
+   preview name stays behind the grant or cookie. Since 0.2.38 the same holds on the local names
+   (`<id>.preview.localhost:<port>`, a per-project `127.0.0.1` port), after the Host check: an MCP client on the desktop
+   posts there with a bearer token and no grant, cookie or Origin. Consequence: an agent with a site
    token reaches `https://<id>.<suffix>/mcp` while the preview runs (the site lives in the dev server).
 6. **HMR.** With a suffix the dev server's HMR client uses port 443 over `wss` (`{hmrPort}`, `{hmrProtocol}` in the run
    profile's DevEnv); a page opened through the tunnel on such a server loads without HMR.
