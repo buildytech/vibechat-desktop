@@ -41,11 +41,9 @@ type ManagedOptions struct {
 }
 
 const (
-	managedStarter = "fastygo-laravel-starter"
-	managedAddon   = "internal/managed/managed.go"
+	managedAddon = "internal/managed/managed.go"
 	// The Rust starter (phase 8): its PostgreSQL driver is behind Cargo features, so a managed preview, build and
 	// console command pass managedCargoFeatures (a build without them cannot open the database URL).
-	managedRustStarter   = "fastyrusty-starter"
 	managedRustAddon     = "crates/managed/src/lib.rs"
 	managedCargoFeatures = "laravel-rust/database-postgres,fasty-admin/postgres"
 	managedRustBin       = "target/debug/site"
@@ -155,26 +153,21 @@ func (h *Host) managedBusy(projectID string) bool {
 // rustManaged reports whether tpl runs the project with cargo (the Rust starter's managed mode needs Cargo features).
 func rustManaged(tpl templates.Profile) bool { return tpl.Runner == "cargo" }
 
-// starterSupported checks the project's code: the Go Laravel starter or the Rust starter (buildy.template.json) with
-// its managed-mode add-on.
+// starterSupported checks the project's code by its adapter, not by its name (a site built on a starter keeps the
+// starter's managed-mode add-on under any name): the Go templ runner with the Laravel Go add-on
+// (internal/managed, fastygo/laravel-starter and sites made from it) or the cargo runner with the Laravel Rust add-on
+// (crates/managed, fastyrusty/starter and sites made from it).
 func starterSupported(p store.Project, tpl templates.Profile) error {
-	name, addon, repo := managedStarter, managedAddon, "fastygo/laravel-starter"
+	addon, repo := managedAddon, "fastygo/laravel-starter"
 	switch {
 	case tpl.ID == "go" && tpl.Runner == "go-templ":
 	case rustManaged(tpl):
-		name, addon, repo = managedRustStarter, managedRustAddon, "fastyrusty/starter"
+		addon, repo = managedRustAddon, "fastyrusty/starter"
 	default:
-		return errors.New("managed mode supports the Laravel starters (fastygo/laravel-starter, fastyrusty/starter) only")
-	}
-	raw, err := os.ReadFile(filepath.Join(p.Path, "buildy.template.json"))
-	var m struct {
-		Name string `json:"name"`
-	}
-	if err != nil || json.Unmarshal(raw, &m) != nil || m.Name != name {
-		return errors.New("this project is not the Laravel starter " + repo + " (buildy.template.json name " + name + ")")
+		return errors.New("managed mode supports sites on the Laravel starters (fastygo/laravel-starter, fastyrusty/starter) only")
 	}
 	if _, err := os.Stat(filepath.Join(p.Path, filepath.FromSlash(addon))); err != nil {
-		return errors.New("the project's starter has no managed-mode add-on (" + addon + "): update it from " + repo)
+		return errors.New("the project has no managed-mode add-on (" + addon + "): update it from " + repo)
 	}
 	return nil
 }

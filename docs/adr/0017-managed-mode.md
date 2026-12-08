@@ -111,6 +111,10 @@ and tokens only). See the phase notes below and [managed mode](../concepts/manag
   way (60 s wait). A malformed token never reaches the database; a refused one puts the project on a 10 s cooldown, so
   made-up tokens cannot keep the host querying. The site still checks the token and its scopes itself. The Connect agent
   card shows full addresses even while the site is stopped (`http://<id>.preview.localhost:<port>` on the gateway).
+- **Detection by adapter** (2026-12-09). A project is switchable when its runner is the Go templ runner with
+  `internal/managed/managed.go` or the cargo runner with `crates/managed/src/lib.rs`; the `buildy.template.json` name
+  no longer matters, so sites made from a starter (fastygo/goitgarage, fastyrusty/goitgarage) switch and publish
+  under their own names.
 - **A cluster on every new server** (2026-12-09). `vibechat-server ensure-postgres` (root) installs Debian's
   PostgreSQL (17 on Debian 13, localhost only), creates or resets the role `vibechat_admin` (LOGIN, CREATEDB,
   CREATEROLE, no superuser; the password on psql's stdin) and stores its URL like `set-postgres-admin`; a stored URL

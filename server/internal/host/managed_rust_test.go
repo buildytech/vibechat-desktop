@@ -18,16 +18,14 @@ func TestManagedRustStarterGetsTheCargoFeatures(t *testing.T) {
 	rust := templates.Profile{ID: "rust", Runner: "cargo", Tool: "cargo", Build: []string{"cargo", "build", "--release"}}
 	goTpl := templates.Profile{ID: "go", Runner: "go-templ", Tool: "go"}
 
-	if err := starterSupported(p, rust); err == nil || !strings.Contains(err.Error(), "fastyrusty-starter") {
-		t.Fatalf("no manifest: %v", err)
-	}
-	put(t, dir, "buildy.template.json", `{"name":"fastyrusty-starter"}`)
 	if err := starterSupported(p, rust); err == nil || !strings.Contains(err.Error(), managedRustAddon) {
 		t.Fatalf("no add-on: %v", err)
 	}
+	// The adapter and the add-on decide, not the name: a site made from the starter (fastyrusty/goitgarage) counts.
+	put(t, dir, "buildy.template.json", `{"name":"fastyrusty-goitgarage"}`)
 	put(t, dir, managedRustAddon, "//! add-on\n")
 	if err := starterSupported(p, rust); err != nil {
-		t.Fatalf("rust starter: %v", err)
+		t.Fatalf("site on the rust starter: %v", err)
 	}
 	// The Rust manifest does not make a Go project switchable, nor another runner.
 	if err := starterSupported(p, goTpl); err == nil {

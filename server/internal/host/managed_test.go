@@ -477,13 +477,21 @@ func TestManagedInterruptedSwitchIsUndoneAtStart(t *testing.T) {
 
 func TestManagedRefusesWhatItCannotSwitch(t *testing.T) {
 	m := newManagedEnv(t)
-	// Not the Laravel starter.
+	// Another name on the same code is still switchable (the adapter and the add-on decide)...
 	put(t, m.dir, "buildy.template.json", `{"name":"something-else"}`)
 	code, out := call(t, m.host, "GET", "/projects/"+m.id+"/managed", nil)
-	if code != 200 || out["canSwitch"] != false {
-		t.Fatalf("other starter: %d %v", code, out)
+	if code != 200 || out["canSwitch"] != true {
+		t.Fatalf("renamed site: %d %v", code, out)
 	}
-	if code, out := call(t, m.host, "POST", "/projects/"+m.id+"/managed/switch", map[string]any{}); code != 409 || !strings.Contains(out["error"].(string), "Laravel starter") {
+	// ...code without the managed-mode add-on is not.
+	if err := os.Remove(filepath.Join(m.dir, filepath.FromSlash(managedAddon))); err != nil {
+		t.Fatal(err)
+	}
+	code, out = call(t, m.host, "GET", "/projects/"+m.id+"/managed", nil)
+	if code != 200 || out["canSwitch"] != false {
+		t.Fatalf("no add-on: %d %v", code, out)
+	}
+	if code, out := call(t, m.host, "POST", "/projects/"+m.id+"/managed/switch", map[string]any{}); code != 409 || !strings.Contains(out["error"].(string), "add-on") {
 		t.Fatalf("switch of another starter: %d %v", code, out)
 	}
 	if code, _ := call(t, m.host, "POST", "/projects/"+m.id+"/managed/rollback", map[string]any{}); code != 409 {
