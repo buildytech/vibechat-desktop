@@ -303,6 +303,7 @@ func (h *Host) deleteProject(w http.ResponseWriter, r *http.Request, prm Params)
 	}
 	h.dropManagedProject(p.ID)
 	h.dropSite(p.ID)
+	h.dropGit(p.ID)
 	if err := h.opts.Store.DeleteProject(p.ID); err != nil {
 		WriteError(w, http.StatusInternalServerError, err.Error())
 		return

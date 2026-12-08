@@ -16,11 +16,23 @@ import (
 
 // Run runs git -C dir args… and answers trimmed stdout.
 func Run(ctx context.Context, dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	out, err := run(ctx, dir, nil, nil, 2*time.Minute, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
+// RunWith runs git like Run with more environment (added last, so it wins: an author, GIT_INDEX_FILE, the auth
+// header of a remote through GIT_CONFIG_COUNT), an optional stdin and its own timeout, and answers stdout as it is.
+// Values in env never show in an error: the error names the git arguments and git's own stderr only.
+func RunWith(ctx context.Context, dir string, env []string, stdin []byte, timeout time.Duration, args ...string) ([]byte, error) {
+	return run(ctx, dir, env, stdin, timeout, args...)
+}
+
+func run(ctx context.Context, dir string, extra []string, stdin []byte, timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if cfg := configOf(dir); cfg != "" {
 		if err := checkConfig(cfg); err != nil {
-			return "", fmt.Errorf("git %s: the repository config has a setting that can run a program (%v); not running git there", strings.Join(args, " "), err)
+			return nil, fmt.Errorf("git %s: the repository config has a setting that can run a program (%v); not running git there", strings.Join(args, " "), err)
 		}
 	}
 	// What can run a program is switched off on the command line too, whatever a config says.
@@ -33,12 +45,16 @@ func Run(ctx context.Context, dir string, args ...string) (string, error) {
 		"GIT_AUTHOR_NAME=VibeChat", "GIT_AUTHOR_EMAIL=vibechat@localhost",
 		"GIT_COMMITTER_NAME=VibeChat", "GIT_COMMITTER_EMAIL=vibechat@localhost",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cmd.Env, extra...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		return strings.TrimSpace(out.String()), fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+		return out.Bytes(), fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.Bytes(), nil
 }
 
 // Available reports whether git is on PATH.

@@ -68,6 +68,8 @@ type Options struct {
 	Managed *ManagedOptions
 	// Sites is custom domains and published sites (ADR 0020, vibechat-server with a public gateway); nil = off.
 	Sites *SitesOptions
+	// Git is git accounts and repository binding (ADR 0021, vibechat-server); nil = off.
+	Git *GitOptions
 }
 
 // TicketIssuer is auth.TokenAuth's ticket side.
@@ -103,6 +105,7 @@ type Host struct {
 	managed managedState
 	// sites is the publishes in flight (domains.go).
 	sites sitesState
+	git   gitState
 }
 
 // New builds the host and registers the routes this build implements.
@@ -132,6 +135,7 @@ func New(opts Options) *Host {
 	h.registerNetwork()
 	h.registerManaged()
 	h.registerDomains()
+	h.registerGit()
 	return h
 }
 

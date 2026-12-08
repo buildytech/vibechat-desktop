@@ -33,6 +33,7 @@
 - [Hardening](operations/hardening.md)
 - [Preview domain](operations/preview-domain.md)
 - [Custom domains](operations/custom-domains.md)
+- [Git accounts and repositories](operations/git.md)
 
 ## Design and history
 

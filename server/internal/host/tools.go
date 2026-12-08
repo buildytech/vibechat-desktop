@@ -50,6 +50,9 @@ func runCmd(ctx context.Context, dir string, shown, argv, env []string, mode str
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	if lowPriorityOf(ctx) {
+		lowerPriority(cmd.Process.Pid)
+	}
 	procgroup.Attach(cmd)
 	done := make(chan struct{})
 	var werr error
@@ -79,4 +82,16 @@ func runCmd(ctx context.Context, dir string, shown, argv, env []string, mode str
 		return fmt.Errorf("%s: %v\n%s", strings.Join(shown, " "), werr, strings.TrimSpace(tail))
 	}
 	return nil
+}
+
+type lowPriorityKey struct{}
+
+// withLowPriority marks tools run with ctx as background work (nice 15, idle I/O on Linux): the Publish build.
+func withLowPriority(ctx context.Context) context.Context {
+	return context.WithValue(ctx, lowPriorityKey{}, true)
+}
+
+func lowPriorityOf(ctx context.Context) bool {
+	v, _ := ctx.Value(lowPriorityKey{}).(bool)
+	return v
 }

@@ -316,6 +316,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
 		Diagnostics: newServerDiag(p, *listen, ring), Updater: newServerUpdate(p), Bearer: ta.Bearer,
 		Managed: managedOptions(p), ProviderEnv: creds.Getenv, Sites: sites,
+		Git: &host.GitOptions{Dir: filepath.Join(p.data, "git"), Key: strings.TrimSpace(creds.Getenv("VIBECHAT_GITVAULT_KEY"))},
 	})
 	if err != nil {
 		return fail(err)

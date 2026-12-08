@@ -699,21 +699,27 @@ func (h *Host) publishSite(w http.ResponseWriter, r *http.Request, prm Params) {
 	if !ok {
 		return
 	}
-	if h.opts.Sites == nil {
-		WriteError(w, http.StatusConflict, "Custom domains are not available on this host")
+	if code, msg := h.startPublish(p); code != 0 {
+		WriteError(w, code, msg)
 		return
+	}
+	WriteJSON(w, http.StatusAccepted, h.domainsAnswer(r.Context(), p))
+}
+
+// startPublish starts a production build of p in the background; a non-zero code is why it cannot start.
+func (h *Host) startPublish(p store.Project) (int, string) {
+	if h.opts.Sites == nil {
+		return http.StatusConflict, "Custom domains are not available on this host"
 	}
 	doms, _ := h.opts.Store.Domains()
 	d, has := doms[p.ID]
 	if why := h.publishBlocked(p, d, has); why != "" {
-		WriteError(w, http.StatusConflict, why)
-		return
+		return http.StatusConflict, why
 	}
 	h.sites.mu.Lock()
 	if r := h.sites.runs[p.ID]; r != nil && (r.state == "building" || r.state == "starting") {
 		h.sites.mu.Unlock()
-		WriteError(w, http.StatusConflict, "A publish is already running")
-		return
+		return http.StatusConflict, "A publish is already running"
 	}
 	h.sites.runs[p.ID] = &siteRun{state: "building", step: "Building the production version"}
 	h.sites.mu.Unlock()
@@ -722,7 +728,7 @@ func (h *Host) publishSite(w http.ResponseWriter, r *http.Request, prm Params) {
 			h.opts.Log("publish " + p.ID + ": " + redactManaged(err.Error()))
 		}
 	}()
-	WriteJSON(w, http.StatusAccepted, h.domainsAnswer(r.Context(), p))
+	return 0, ""
 }
 
 func (h *Host) unpublishSite(w http.ResponseWriter, r *http.Request, prm Params) {
@@ -828,7 +834,7 @@ func (h *Host) buildRelease(ctx context.Context, p store.Project, tpl templates.
 	}
 	next := bin + ".next"
 	_ = os.Remove(next)
-	bctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	bctx, cancel := context.WithTimeout(withLowPriority(ctx), 30*time.Minute)
 	defer cancel()
 	quiet := func(string) {}
 	spec := toolSpec(tpl)

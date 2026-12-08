@@ -24,6 +24,7 @@ Each record keeps the decision as it was taken; later changes are added as dated
 | [0018](0018-public-preview-gateway.md) | Public preview gateway for the private-browser profile | accepted |
 | [0019](0019-security-hardening.md) | Security hardening after the December 2026 audit | accepted |
 | [0020](0020-custom-domains.md) | Custom domains and published sites | accepted |
+| [0021](0021-git-accounts.md) | Git accounts and repository binding (push, pull, deploy from branch) | accepted |
 
 The Studio has its own records in [buildytech/studio](https://github.com/buildytech/studio/tree/main/docs/adr), and the
 templates in [buildytech/templates](https://github.com/buildytech/templates).

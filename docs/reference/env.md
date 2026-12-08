@@ -29,6 +29,7 @@ command line.
 | `VIBECHAT_PI_DIR` | folder of the installed Pi |
 | `VIBECHAT_YANDEX_API_KEY` | key of the Yandex preset (secret; a credential file of that name) |
 | `VIBECHAT_GIGACHAT_AUTH_KEY` | authorization key of the GigaChat preset (secret; a credential file of that name) |
+| `VIBECHAT_GITVAULT_KEY` | 64 hex characters: the key that seals the git account tokens (secret; a credential file of that name; without it `<data>/git/vault.key`, [ADR 0021](../adr/0021-git-accounts.md)) |
 | `VIBECHAT_<NAME>_KEY` | key of an OpenAI-compatible provider, as named by its `keyEnv` (secret), for example `VIBECHAT_CLOUDRU_KEY`, `VIBECHAT_OPENROUTER_KEY`. Read from `$CREDENTIALS_DIRECTORY/<NAME>` or `/etc/vibechat/credentials/<NAME>`; an environment variable of the name still works but is moved into memory, removed from the environment and logged |
 | `CREDENTIALS_DIRECTORY` | set by systemd with `LoadCredential=`; read before `/etc/vibechat/credentials` (cleared inside Incus/LXC containers) |
 | `VIBECHAT_BRIDGE_DIR` | where to look first for the Cursor bridge (`manifest.json`); else next to the executable |

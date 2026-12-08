@@ -23,7 +23,7 @@ Studio → Settings → Server has a backups help section with these commands (`
    `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`;
 4. `restic snapshots` to check, `restic restore latest --target /` to restore.
 
-`/var/lib/vibechat` contains the plain-text secrets (`secrets/`). Keep the restic password safe: it is what encrypts
+`/var/lib/vibechat` contains the plain-text secrets (`secrets/`) and the sealed git tokens (`git/`; their key is `git/vault.key` unless the `VIBECHAT_GITVAULT_KEY` credential holds it, see [git](git.md)). Keep the restic password safe: it is what encrypts
 the backup.
 
 ## Per project

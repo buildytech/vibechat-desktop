@@ -60,6 +60,8 @@ type Config struct {
 	Managed *host.ManagedOptions
 	// Sites is custom domains and published sites (server only, ADR 0020); nil = off.
 	Sites *host.SitesOptions
+	// Git is git accounts and repository binding (server only, ADR 0021); nil = off.
+	Git *host.GitOptions
 	// ProviderEnv answers the Pi provider keys (credentials.Store.Getenv: read from files at start, never from the
 	// process environment); nil = os.Getenv.
 	ProviderEnv func(string) string
@@ -128,6 +130,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		Diagnostics: c.Diagnostics, Updater: c.Updater, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
 		Managed: c.Managed,
 		Sites:   c.Sites,
+		Git:     c.Git,
 	})
 	var once sync.Once
 	return h, func() {
