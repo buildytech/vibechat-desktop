@@ -18,10 +18,10 @@ import (
 // The bridge's environment is what every agent shell inherits: it never carries a Cursor key (an inherited one is
 // dropped too); the key travels in the request bodies only.
 func TestChildEnvNeverCarriesTheKey(t *testing.T) {
-	env := childEnv([]string{"PATH=/bin", "CURSOR_API_KEY=old", "cursor_api_key=x", "HOME=/home/u", "USERPROFILE=x",
+	env := childEnv([]string{"PATH=/bin", "VIBECHAT_OPENROUTER_KEY=prov", "CURSOR_API_KEY=old", "cursor_api_key=x", "HOME=/home/u", "USERPROFILE=x",
 		"__CURSOR_SANDBOX_ENV_RESTORE=builtin export CURSOR_API_KEY='old'"}, "/agent")
 	joined := strings.Join(withExtra(env, []string{"CURSOR_API_KEY=extra", "CARGO_HOME=/c"}), "\n")
-	if strings.Contains(strings.ToUpper(joined), "CURSOR_API_KEY") {
+	if strings.Contains(strings.ToUpper(joined), "CURSOR_API_KEY") || strings.Contains(joined, "VIBECHAT_OPENROUTER_KEY") {
 		t.Fatalf("key env: %q", joined)
 	}
 	if runtime.GOOS == "linux" && !strings.Contains(joined, SandboxBackendEnv) {

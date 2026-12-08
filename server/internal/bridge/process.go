@@ -277,7 +277,7 @@ func childEnv(base []string, home string) []string {
 		// backend or state: the app always talks to the default Cursor backend. The SDK's own __CURSOR_* names (an
 		// outer sandbox's __CURSOR_SANDBOX_ENV_RESTORE re-exports a whole environment, keys included, in every shell)
 		// are dropped too.
-		if cursorName(up) {
+		if cursorName(up) || providerKeyName(up) {
 			continue
 		}
 		out = append(out, kv)
@@ -331,6 +331,12 @@ func droppedCursorVars(base []string) []string {
 }
 
 // cursorName reports an upper-cased environment name the bridge must not inherit: CURSOR_* and the SDK's __CURSOR_*.
+// providerKeyName: a Pi provider key (VIBECHAT_<NAME>_KEY). The server keeps them out of its environment
+// (internal/credentials); this is the second line, for a server started by hand with keys exported.
+func providerKeyName(up string) bool {
+	return strings.HasPrefix(up, "VIBECHAT_") && strings.HasSuffix(up, "_KEY")
+}
+
 func cursorName(up string) bool {
 	return strings.HasPrefix(strings.TrimLeft(up, "_"), "CURSOR_")
 }
