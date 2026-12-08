@@ -37,6 +37,8 @@ service user: `sudo -u vibechat vibechat-server …`. Commands that install soft
 | `--preview-listen` | `VIBECHAT_PREVIEW_LISTEN` | `127.0.0.1:18121` | preview gateway address (loopback only) |
 | `--allowed-host` | `VIBECHAT_ALLOWED_HOSTS` | empty | private-browser: comma-separated domains served by your TLS reverse proxy |
 | `--preview-public-suffix` | `VIBECHAT_PREVIEW_PUBLIC_SUFFIX` | empty | private-browser: previews also answer `https://<id>.<suffix>/` ([ADR 0018](../adr/0018-public-preview-gateway.md)) |
+| `--sites-target` | `VIBECHAT_SITES_TARGET` | empty | private-browser: custom domains of published sites CNAME to this name, whose A record is the server ([ADR 0020](../adr/0020-custom-domains.md)); needs `--preview-public-suffix` |
+| `--sites-addresses` | `VIBECHAT_SITES_ADDRESSES` | empty | private-browser: the server's public IPv4 address(es) for apex domains (default: the A records of `--sites-target`) |
 | `--browser-login` | `VIBECHAT_BROWSER_LOGIN=1` | off | private-browser: sign in with the host token in a browser form (`/auth/login`) |
 | `--trusted-proxies` | `VIBECHAT_TRUSTED_PROXIES` | empty | private-browser: addresses or CIDR prefixes of the TLS edge whose `X-Forwarded-For` names the client for the sign-in limit |
 

@@ -95,7 +95,7 @@ is not written yet; this is the intended shape (JSON, additive-only after versio
   },
   "plans": [ { "id", "name", "price", "period": "month", "credits", "limits": { "cells", "projects", "members" } } ],
   "creditPacks": [ { "id", "price", "credits" } ],
-  "branding": { "name", "logo?", "skin?", "appDomain", "previewDomain", "publishDomain?" },
+  "branding": { "name", "logo?", "skin?", "appDomain", "previewDomain", "publishDomain?" },  // publishDomain: ADR 0020
   "legal": { "offer": "<template id>", "privacy": "<template id>", "cookies?": "...", "dpa?": "..." },
   "license?": "<operator license id, reserved, unused while the license is Apache-2.0>"
 }

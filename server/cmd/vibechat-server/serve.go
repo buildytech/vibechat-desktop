@@ -215,6 +215,8 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	allowedHosts := fs.String("allowed-host", os.Getenv("VIBECHAT_ALLOWED_HOSTS"), "private-browser: comma-separated domain(s) served by your TLS reverse proxy")
 	previewSuffix := fs.String("preview-public-suffix", os.Getenv("VIBECHAT_PREVIEW_PUBLIC_SUFFIX"), "private-browser: previews also answer https://<id>.<suffix>/ behind your TLS edge (ADR 0018), e.g. preview.app.example.com")
 	trustedProxies := fs.String("trusted-proxies", os.Getenv("VIBECHAT_TRUSTED_PROXIES"), "private-browser: comma-separated addresses/prefixes of the TLS edge whose X-Forwarded-For names the client (sign-in rate limit), e.g. 127.0.0.1 behind a local forwarder")
+	sitesTarget := fs.String("sites-target", os.Getenv("VIBECHAT_SITES_TARGET"), "private-browser: custom domains of published sites CNAME to this name, whose A records are this server (ADR 0020), e.g. sites.example.com; needs --preview-public-suffix")
+	sitesAddrs := fs.String("sites-addresses", os.Getenv("VIBECHAT_SITES_ADDRESSES"), "private-browser: the server's public IPv4 address(es) for apex custom domains (default: the A records of --sites-target)")
 	browserLogin := fs.Bool("browser-login", os.Getenv("VIBECHAT_BROWSER_LOGIN") == "1", "private-browser: sign in with the host token in a browser form (/auth/login)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -300,6 +302,10 @@ func serve(p paths, args []string, stderr io.Writer) int {
 			log.Printf("preview gateway: %s is on the same site as the Studio (%s): previews are same-site with it; a separate registrable domain is stronger (docs/operations/preview-domain.md)", sfx, h)
 		}
 	}
+	sites, err := sitesOptions(*sitesTarget, *sitesAddrs, gw.PublicSuffix(), splitHosts(*allowedHosts), logf)
+	if err != nil {
+		return fail(err)
+	}
 	cont, err := loadContour(p)
 	if err != nil {
 		return fail(fmt.Errorf("contour: %w", err))
@@ -309,7 +315,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		DataDir: p.data, ProjectsDir: p.projects, Keys: keys, Preview: gw, Contour: cont,
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
 		Diagnostics: newServerDiag(p, *listen, ring), Updater: newServerUpdate(p), Bearer: ta.Bearer,
-		Managed: managedOptions(p), ProviderEnv: creds.Getenv,
+		Managed: managedOptions(p), ProviderEnv: creds.Getenv, Sites: sites,
 	})
 	if err != nil {
 		return fail(err)
@@ -317,6 +323,9 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	defer closeHost()
 	// A managed site comes back by itself: the host starts it at boot, and the gateway starts it on the first request.
 	gw.SetRevive(h.ReviveManaged)
+	if sites != nil {
+		gw.SetSites(h)
+	}
 	if h.Capabilities().AgentUnsandboxed {
 		log.Print("WARNING: the agent runs without the SDK sandbox on this machine; run `vibechat-server doctor`")
 	}

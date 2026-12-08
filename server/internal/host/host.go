@@ -66,6 +66,8 @@ type Options struct {
 	// Managed is BuildY managed mode (ADR 0017): the PostgreSQL cluster of vibechat-server; nil = off (the routes
 	// answer that it is not available).
 	Managed *ManagedOptions
+	// Sites is custom domains and published sites (ADR 0020, vibechat-server with a public gateway); nil = off.
+	Sites *SitesOptions
 }
 
 // TicketIssuer is auth.TokenAuth's ticket side.
@@ -99,6 +101,8 @@ type Host struct {
 	fsMu sync.Map
 	// managed is the managed-mode switches in flight (managed.go).
 	managed managedState
+	// sites is the publishes in flight (domains.go).
+	sites sitesState
 }
 
 // New builds the host and registers the routes this build implements.
@@ -127,6 +131,7 @@ func New(opts Options) *Host {
 	h.registerPreviewData()
 	h.registerNetwork()
 	h.registerManaged()
+	h.registerDomains()
 	return h
 }
 
@@ -206,6 +211,9 @@ func (h *Host) Close() {
 	}
 	if h.opts.Preview != nil {
 		h.opts.Preview.StopAll()
+	}
+	if h.opts.Sites != nil && h.opts.Sites.Live != nil {
+		h.opts.Sites.Live.StopAll()
 	}
 }
 

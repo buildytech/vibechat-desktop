@@ -58,6 +58,8 @@ type Config struct {
 	Bearer      func(*http.Request) bool
 	// Managed is BuildY managed mode (server only, ADR 0017); nil = off.
 	Managed *host.ManagedOptions
+	// Sites is custom domains and published sites (server only, ADR 0020); nil = off.
+	Sites *host.SitesOptions
 	// ProviderEnv answers the Pi provider keys (credentials.Store.Getenv: read from files at start, never from the
 	// process environment); nil = os.Getenv.
 	ProviderEnv func(string) string
@@ -125,6 +127,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
 		Diagnostics: c.Diagnostics, Updater: c.Updater, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
 		Managed: c.Managed,
+		Sites:   c.Sites,
 	})
 	var once sync.Once
 	return h, func() {

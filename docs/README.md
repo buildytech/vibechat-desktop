@@ -32,6 +32,7 @@
 - [Licenses](operations/licenses.md)
 - [Hardening](operations/hardening.md)
 - [Preview domain](operations/preview-domain.md)
+- [Custom domains](operations/custom-domains.md)
 
 ## Design and history
 

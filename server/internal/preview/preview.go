@@ -78,6 +78,9 @@ type Manager struct {
 	// a request for a project that does not run is a 404.
 	revive func(id string) bool
 
+	// sites (ADR 0020) answers the custom domains of published sites; nil = none.
+	sites SiteRouter
+
 	mu       sync.Mutex
 	projects map[string]*server
 }
@@ -85,6 +88,19 @@ type Manager struct {
 // SetRevive sets what the gateway does for a request that names a project whose preview does not run: revive starts
 // it (when the owner wants it up) and answers whether it is ready now.
 func (m *Manager) SetRevive(revive func(id string) bool) { m.revive = revive }
+
+// SiteRouter serves the custom domains of published (production) sites (ADR 0020, host.ServeSite): the gateway asks it
+// first for every request whose Host is not a preview name, so a custom domain never reaches a preview or the dev loop.
+type SiteRouter interface {
+	// ServeSite answers r when its Host is a custom domain this server knows (served, redirected or refused) and
+	// reports whether it did; false leaves r to the gateway.
+	ServeSite(w http.ResponseWriter, r *http.Request) bool
+	// AllowCert is the on-demand TLS answer for a name that is not a preview: a verified domain of a published site.
+	AllowCert(domain string) bool
+}
+
+// SetSites connects the published sites' custom domains (call before serving).
+func (m *Manager) SetSites(s SiteRouter) { m.sites = s }
 
 // GatewayDomain is the host suffix of gateway previews.
 const GatewayDomain = ".preview.localhost"
@@ -145,6 +161,9 @@ func checkSuffix(suffix string) error {
 func (m *Manager) Gateway() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := m.gatewayID(r.Host)
+		if !ok && m.sites != nil && m.sites.ServeSite(w, r) {
+			return
+		}
 		if !ok && r.URL.Path == AskPath && m.publicSuffix != "" {
 			m.ask(w, r)
 			return
@@ -200,16 +219,20 @@ func (m *Manager) lookup(id string) *server {
 	return m.projects[id]
 }
 
-// ask answers AskPath: 200 only for <id>.<publicSuffix> of a preview this gateway runs.
+// ask answers AskPath: 200 only for <id>.<publicSuffix> of a preview this gateway runs, or for a verified custom domain
+// of a published site (SiteRouter.AllowCert).
 func (m *Manager) ask(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "GET", http.StatusMethodNotAllowed)
 		return
 	}
-	id, ok := m.publicID(r.URL.Query().Get("domain"))
+	domain := r.URL.Query().Get("domain")
+	id, ok := m.publicID(domain)
 	if ok {
 		s, _ := m.reviveFor(id)
 		ok = s != nil && s.base().Status != "exited"
+	} else if m.sites != nil {
+		ok = m.sites.AllowCert(domain)
 	}
 	if !ok {
 		http.Error(w, "no such preview", http.StatusNotFound)

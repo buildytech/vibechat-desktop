@@ -14,6 +14,8 @@ command line.
 | `VIBECHAT_PREVIEW_LISTEN` | `127.0.0.1:18121` | `serve --preview-listen` |
 | `VIBECHAT_ALLOWED_HOSTS` | empty | `serve --allowed-host` |
 | `VIBECHAT_PREVIEW_PUBLIC_SUFFIX` | empty | `serve --preview-public-suffix` |
+| `VIBECHAT_SITES_TARGET` | empty | `serve --sites-target`: the CNAME target of custom domains ([ADR 0020](../adr/0020-custom-domains.md)) |
+| `VIBECHAT_SITES_ADDRESSES` | empty | `serve --sites-addresses`: the server's public IPv4 address(es) for apex domains (default: the target's A records) |
 | `VIBECHAT_BROWSER_LOGIN` | off | `1` = `serve --browser-login` |
 | `VIBECHAT_TRUSTED_PROXIES` | empty | `serve --trusted-proxies`: comma-separated addresses or CIDR prefixes of the TLS edge; only from them is `X-Forwarded-For` used for the sign-in limit (`127.0.0.1` behind a local forwarder) |
 | `VIBECHAT_TOOLS_ISOLATION` | empty (`require` in the service unit) | `require`: never run project tools without bubblewrap |

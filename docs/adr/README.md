@@ -23,6 +23,7 @@ Each record keeps the decision as it was taken; later changes are added as dated
 | [0017](0017-managed-mode.md) | BuildY managed mode, phase 1 (a project's own PostgreSQL database) | accepted |
 | [0018](0018-public-preview-gateway.md) | Public preview gateway for the private-browser profile | accepted |
 | [0019](0019-security-hardening.md) | Security hardening after the December 2026 audit | accepted |
+| [0020](0020-custom-domains.md) | Custom domains and published sites | accepted |
 
 The Studio has its own records in [buildytech/studio](https://github.com/buildytech/studio/tree/main/docs/adr), and the
 templates in [buildytech/templates](https://github.com/buildytech/templates).
