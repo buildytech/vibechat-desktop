@@ -58,6 +58,9 @@ type Config struct {
 	Bearer      func(*http.Request) bool
 	// Managed is BuildY managed mode (server only, ADR 0017); nil = off.
 	Managed *host.ManagedOptions
+	// ProviderEnv answers the Pi provider keys (credentials.Store.Getenv: read from files at start, never from the
+	// process environment); nil = os.Getenv.
+	ProviderEnv func(string) string
 }
 
 // New builds the host seam with its store, the Cursor agent runner (bridge + mandatory SDK sandbox) and the
@@ -92,7 +95,7 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		def = c.Contour.RuntimeID()
 	}
 	if c.Contour.UsesPi() {
-		pa, err := contour.Build(c.Contour, contour.Env{LookPath: exec.LookPath, DataDir: c.DataDir, Log: logf})
+		pa, err := contour.Build(c.Contour, contour.Env{Getenv: c.ProviderEnv, LookPath: exec.LookPath, DataDir: c.DataDir, Log: logf})
 		if err != nil {
 			closeAll()
 			return nil, nil, fmt.Errorf("contour config: %w", err)

@@ -211,7 +211,7 @@ func editionCmd(p paths, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "edition:", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "edition %s (%s): wrote %s; set the provider keys (%s) in the server's environment and restart\n", e.Edition, e.Profile, dst, keyEnvs(e))
+	fmt.Fprintf(stdout, "edition %s (%s): wrote %s; put the provider keys (%s) in /etc/vibechat/credentials (one 0600 file per name, or `vibechat-server credentials import <envfile>`) and restart\n", e.Edition, e.Profile, dst, keyEnvs(e))
 	for _, r := range e.Runtimes {
 		if r == "cursor-sdk" {
 			fmt.Fprintln(stdout, "Set the Cursor key with vibechat-server set-key (or Studio Settings, Models and keys). The agent process receives it as CURSOR_API_KEY.")

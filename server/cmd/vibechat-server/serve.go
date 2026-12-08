@@ -27,6 +27,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/internal/webapp"
 	"github.com/buildytech/vibechat-desktop/protocol/auth"
 	assets "github.com/buildytech/vibechat-desktop/server"
+	"github.com/buildytech/vibechat-desktop/server/internal/credentials"
 	"github.com/buildytech/vibechat-desktop/server/internal/host"
 	"github.com/buildytech/vibechat-desktop/server/internal/hostwire"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
@@ -218,12 +219,19 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	if err := keys.Check(); err != nil {
 		log.Printf("cursor key not used: %v", err)
 	}
+	// Pi provider keys: from credential files into memory, never in this process's environment (and so never in a
+	// child's or in /proc/<pid>/environ).
+	creds, problems := credentials.Load(credentials.Dirs()...)
+	for _, pr := range problems {
+		log.Print(pr)
+	}
+	log.Printf("provider credentials: %s", creds.Describe())
 	// The last log lines of this run, for Settings > Server when the journal is not readable.
 	ring := newLogRing(2000)
 	log.SetOutput(io.MultiWriter(log.Writer(), ring))
 	logf := func(s string) { log.Print(s) }
 	// Project tools (bun install, the dev server) never see the data folder: secrets, auth, other projects.
-	isolate.Configure(isolate.Config{Hide: []string{p.data}, Require: isolate.RequireFromEnv()})
+	isolate.Configure(isolate.Config{Hide: append([]string{p.data}, credentials.Dirs()...), Require: isolate.RequireFromEnv()})
 	// Layer templates (the Go starter) are downloaded once per pinned commit, checked, and kept here.
 	templates.SetCacheDir(filepath.Join(p.data, "cache", "templates"))
 	switch mode, err := isolate.Mode(); {
@@ -265,7 +273,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		DataDir: p.data, ProjectsDir: p.projects, Keys: keys, Preview: gw, Contour: cont,
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
 		Diagnostics: newServerDiag(p, *listen, ring), Updater: newServerUpdate(p), Bearer: ta.Bearer,
-		Managed: managedOptions(p),
+		Managed: managedOptions(p), ProviderEnv: creds.Getenv,
 	})
 	if err != nil {
 		return fail(err)

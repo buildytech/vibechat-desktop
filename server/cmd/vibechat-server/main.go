@@ -9,6 +9,7 @@
 //	vibechat-server set-key      read the Cursor API key from stdin into the server's key file
 //	vibechat-server forget-key   remove it
 //	vibechat-server set-postgres-admin  read a PostgreSQL admin URL from stdin into the server's secrets (managed mode)
+//	vibechat-server credentials  list the Pi provider keys, or import them from an EnvironmentFile into /etc/vibechat/credentials (root)
 //	vibechat-server doctor       check this machine: bridge + SDK sandbox preflight, Landlock, user namespaces, tools
 //	vibechat-server edition check|apply <edition.json>  check an edition (ADR 0003) and write its contour.json
 //	vibechat-server egress-domains  the provider hosts the RU contour (Pi) may reach, one per line (contour.json)
@@ -114,6 +115,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return doctor(p, defaultListen, stdout)
 	case "edition":
 		return editionCmd(p, args, stdout, stderr)
+	case "credentials":
+		return credentialsCmd(args, stdout, stderr)
 	case "egress-domains":
 		return egressDomains(p, stdout, stderr)
 	case "update":
@@ -131,7 +134,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "--bridge-smoke":
 		return hostwire.BridgeSmoke(p.data, "stderr")
 	case "-h", "--help", "help":
-		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | doctor | edition check|apply <file> | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
+		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | credentials list|import <envfile> | doctor | edition check|apply <file> | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
 		return 0
 	}
 	fmt.Fprintf(stderr, "vibechat-server: unknown command %q (try --help)\n", cmd)

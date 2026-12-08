@@ -10,6 +10,7 @@ import (
 
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent/pi"
 	"github.com/buildytech/vibechat-desktop/server/internal/contour"
+	"github.com/buildytech/vibechat-desktop/server/internal/credentials"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/providergw"
 )
@@ -88,7 +89,8 @@ func contourChecks(p paths) []check {
 	} else {
 		cs = append(cs, ok("pi", in.Describe()+" at "+in.Dir+", node "+in.Node))
 	}
-	prov, _, err := c.BuildProvider(contour.Env{})
+	creds, _ := credentials.Load(credentials.Dirs()...)
+	prov, _, err := c.BuildProvider(contour.Env{Getenv: creds.Getenv})
 	if err != nil {
 		return append(cs, bad("pi provider", err.Error()))
 	}
