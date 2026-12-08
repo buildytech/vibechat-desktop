@@ -3,6 +3,7 @@
 Release notes live in [`docs/releases`](docs/releases), one file per version; the GitHub release text is
 taken from them. Newest first.
 
+- [0.2.42](docs/releases/v0.2.42.md): Git fix: exact GitHub no-reply author address; allowlist and GitVerse notes.
 - [0.2.41](docs/releases/v0.2.41.md): Git accounts by token (GitHub, GitVerse, GitLab): push, fast-forward pull and deploy from a branch.
 - [0.2.40](docs/releases/v0.2.40.md): Custom domains: a project's own domain (CNAME or A, TXT check) serves its published production site, with certificates on demand.
 - [0.2.39](docs/releases/v0.2.39.md): One MCP contract for both managed starters (buildytech/mcp), a recommended token preset, and the content editor for every kind of entry.
