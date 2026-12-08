@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "0.2.36",
-		"product_version": "0.2.36"
+		"file_version": "0.2.37",
+		"product_version": "0.2.37"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "0.2.36",
-			"ProductVersion": "0.2.36",
+			"FileVersion": "0.2.37",
+			"ProductVersion": "0.2.37",
 			"CompanyName": "BuildY",
 			"FileDescription": "BuildY VibeChat desktop",
 			"LegalCopyright": "© 2026 BuildY",
