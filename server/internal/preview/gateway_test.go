@@ -182,3 +182,64 @@ func TestGatewayRevivesWantedProjects(t *testing.T) {
 		t.Fatalf("revive calls: %v", calls)
 	}
 }
+
+// A stopped project (revive says no) starts when a request to the site's own API carries a bearer token the wake
+// hook accepts; without a token, with a refused one, or on another path it stays "not running".
+func TestGatewayWakesOnTokenRequest(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	addr := ln.Addr().String()
+	dir := t.TempDir()
+	m := NewGateway(func(s string) { t.Log(s) }, port)
+	srv := &http.Server{Handler: m.Gateway()}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(m.StopAll)
+
+	const id = "ab12ab12ab12ab12ab12ab12ab12ab12"
+	m.SetRevive(func(string) bool { return false })
+	var woken []string
+	m.SetWake(func(pid, bearer string) bool {
+		woken = append(woken, bearer)
+		if bearer != "good" {
+			return false
+		}
+		if _, err := m.Ensure(pid, dir, fakeProfile()); err != nil {
+			return false
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for !m.Status(pid).Ready {
+			if time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return true
+	})
+	tr := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+	c := &http.Client{Transport: tr}
+	base := "http://" + id + ".preview.localhost:" + strconv.Itoa(port)
+	if code, _ := get(t, c, base+"/mcp", nil); code != 404 {
+		t.Fatalf("no token: %d", code)
+	}
+	if code, _ := get(t, c, base+"/mcp", map[string]string{"Authorization": "Bearer bad"}); code != 404 {
+		t.Fatalf("refused token: %d", code)
+	}
+	if code, _ := get(t, c, base+"/admin", map[string]string{"Authorization": "Bearer good"}); code != 404 {
+		t.Fatalf("not an API path: %d", code)
+	}
+	if code, _ := get(t, c, base+"/api/v1/../admin", map[string]string{"Authorization": "Bearer good"}); code == 200 {
+		t.Fatalf("unclean API path woke the site")
+	}
+	if code, _ := get(t, c, base+"/mcp", map[string]string{"Authorization": "Bearer good"}); code != 200 {
+		t.Fatalf("woken: %d", code)
+	}
+	if len(woken) != 2 || woken[0] != "bad" || woken[1] != "good" {
+		t.Fatalf("wake calls: %v", woken)
+	}
+}

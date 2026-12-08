@@ -104,3 +104,10 @@ and tokens only). See the phase notes below and [managed mode](../concepts/manag
   the old behavior: nothing starts without the owner opening it.
   A request that reaches a preview which is still starting waits on the hook as well (until the server was seen ready once),
   so an agent calling right after an update gets its answer instead of the building page.
+- **Wake on a token request** (2026-12-09). A site the owner stopped stays down for visitors, but a request to its own
+  API (`/mcp` or `/api/v1`, on a clean path) with `Authorization: Bearer bty_...` starts it: `Host.WakeManaged` checks
+  the token against the site's `api_tokens` (prefix lookup, SHA-256 compared in constant time, not revoked, not
+  expired; read only, with the project's own database URL), clears `stopped` as Play does, and revives the site the same
+  way (60 s wait). A malformed token never reaches the database; a refused one puts the project on a 10 s cooldown, so
+  made-up tokens cannot keep the host querying. The site still checks the token and its scopes itself. The Connect agent
+  card shows full addresses even while the site is stopped (`http://<id>.preview.localhost:<port>` on the gateway).

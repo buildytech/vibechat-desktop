@@ -324,6 +324,8 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	defer closeHost()
 	// A managed site comes back by itself: the host starts it at boot, and the gateway starts it on the first request.
 	gw.SetRevive(h.ReviveManaged)
+	// A managed site the owner stopped starts on an API request (/mcp, /api/v1) with one of its active tokens.
+	gw.SetWake(h.WakeManaged)
 	if sites != nil {
 		gw.SetSites(h)
 	}

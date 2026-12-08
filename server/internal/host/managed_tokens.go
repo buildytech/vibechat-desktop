@@ -154,6 +154,9 @@ func (h *Host) managedProjectOn(w http.ResponseWriter, prm Params) (store.Projec
 // reach the site without the preview's session.
 type publicSuffixer interface{ PublicSuffix() string }
 
+// gatewayOriginer: a preview gateway that knows a project's local origin before it runs.
+type gatewayOriginer interface{ GatewayOrigin(id string) string }
+
 // connectInfo is what an outside agent needs besides its token: the site origin and the API paths. With a public
 // preview suffix the origin is https://<id>.<suffix> (reachable from anywhere while the preview runs); otherwise the
 // preview's tunnel origin (loopback: an agent on the computer that holds the tunnel).
@@ -178,6 +181,13 @@ func (h *Host) connectInfo(p store.Project) map[string]any {
 		out["running"] = true
 	} else {
 		out["running"] = false
+	}
+	if origin == "" {
+		// Not running: the address is still known in gateway mode, so the card shows full URLs to copy (the first
+		// request with a token starts a managed site the owner stopped).
+		if g, ok := h.opts.Preview.(gatewayOriginer); ok {
+			origin = g.GatewayOrigin(p.ID)
+		}
 	}
 	if origin != "" {
 		out["origin"] = origin

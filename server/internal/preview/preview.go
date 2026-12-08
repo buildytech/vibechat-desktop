@@ -77,6 +77,8 @@ type Manager struct {
 	// revive (gateway mode) starts a stopped project the owner wants up and waits for it (host.ReviveManaged); nil =
 	// a request for a project that does not run is a 404.
 	revive func(id string) bool
+	// wake (gateway mode) starts a stopped managed site for an API request with an active token; nil = off.
+	wake func(id, bearer string) bool
 
 	// sites (ADR 0020) answers the custom domains of published sites; nil = none.
 	sites SiteRouter
@@ -88,6 +90,20 @@ type Manager struct {
 // SetRevive sets what the gateway does for a request that names a project whose preview does not run: revive starts
 // it (when the owner wants it up) and answers whether it is ready now.
 func (m *Manager) SetRevive(revive func(id string) bool) { m.revive = revive }
+
+// SetWake sets what the gateway does for a request to a site's own API (/mcp, /api/v1) with a bearer token when the
+// project's preview does not run and revive did not start it (the owner stopped it): wake checks the token against
+// the site and starts it (host.WakeManaged). nil = such requests get the "not running" page.
+func (m *Manager) SetWake(wake func(id, bearer string) bool) { m.wake = wake }
+
+// bearerOf is the bearer token of r ("" without one).
+func bearerOf(r *http.Request) string {
+	scheme, tok, ok := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
+	if !ok || !strings.EqualFold(scheme, "bearer") {
+		return ""
+	}
+	return strings.TrimSpace(tok)
+}
 
 // SiteRouter serves the custom domains of published (production) sites (ADR 0020, host.ServeSite): the gateway asks it
 // first for every request whose Host is not a preview name, so a custom domain never reaches a preview or the dev loop.
@@ -136,6 +152,16 @@ func (m *Manager) SetPublicSuffix(suffix string) error {
 	return nil
 }
 
+// GatewayOrigin is the local origin of id's preview in gateway mode (http://<id>.preview.localhost:<port>), whether
+// it runs or not; "" outside gateway mode or for an id that is not a project id.
+func (m *Manager) GatewayOrigin(id string) string {
+	id = strings.ToLower(id)
+	if m.gatewayPort == 0 || !hexID(id) {
+		return ""
+	}
+	return "http://" + id + GatewayDomain + ":" + strconv.Itoa(m.gatewayPort)
+}
+
 // PublicSuffix is the configured public suffix ("" when off).
 func (m *Manager) PublicSuffix() string { return m.publicSuffix }
 
@@ -174,6 +200,17 @@ func (m *Manager) Gateway() http.Handler {
 			s, starting = m.reviveFor(id)
 			if s == nil && starting {
 				// Wanted up but not ready (still building, or failed): ask the client to come back.
+				w.Header().Set("Retry-After", "5")
+				w.Header().Set("content-type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(startingPage))
+				return
+			}
+		}
+		if ok && (s == nil || s.base().Status == "exited") && m.wake != nil && siteAPIPath(r) {
+			if b := bearerOf(r); b != "" && m.wake(id, b) {
+				s = m.lookup(id)
+			} else if b != "" && m.Status(id).Status == "starting" {
 				w.Header().Set("Retry-After", "5")
 				w.Header().Set("content-type", "text/html; charset=utf-8")
 				w.WriteHeader(http.StatusServiceUnavailable)
