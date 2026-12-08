@@ -350,10 +350,11 @@ func (a *TokenAuth) LoginHandler(hosts []string) http.Handler {
 
 // LoginHandlerOpts serves LoginPath: GET shows the form, POST checks the token (constant time) and, when the second
 // factor is on, a TOTP or recovery code, then sets the session cookie like a redeemed ticket. Attempts are limited per
-// client address (5 a minute; ClientIP) and for the whole server (30 a minute).
+// client address (5 a minute; ClientIP) and for the whole server (300 a minute). The host token has 256 bits, so the
+// server-wide cap only bounds the work: a low one would let a handful of addresses lock the owner out of sign-in.
 func (a *TokenAuth) LoginHandlerOpts(o LoginOptions) http.Handler {
 	hosts := o.Hosts
-	lim := newLimiter(5, 30, time.Minute, a.now)
+	lim := newLimiter(5, 300, time.Minute, a.now)
 	page := func(w http.ResponseWriter, code int, msg string) {
 		w.Header().Set("cache-control", "no-store")
 		w.Header().Set("content-type", "text/html; charset=utf-8")

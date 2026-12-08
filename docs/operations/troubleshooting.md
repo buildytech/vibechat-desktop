@@ -55,7 +55,7 @@ frames such names.
 - **"Live preview needs Bun"**: install Bun on the server (the wizard does) and restart.
 - **"git is required to create projects"**: install git and restart.
 - **A web login says "too many attempts"**: the page says "Too many attempts: wait a minute."; the limit is 5 a minute
-  per client address and 30 a minute for the server. If everyone is limited together, the server sees the edge's
+  per client address and 300 a minute for the server. If everyone is limited together, the server sees the edge's
   address: set `VIBECHAT_TRUSTED_PROXIES` to it (`127.0.0.1` behind a local forwarder).
 - **Signed out after an update**: web sessions are kept in memory, so every restart signs you out.
 - **Lost the authenticator app**: sign in with one of the recovery codes (each works once), then turn two-factor

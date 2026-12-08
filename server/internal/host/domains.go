@@ -77,6 +77,7 @@ type sitesState struct {
 	addrs    []string
 	wwwMu    sync.Mutex
 	wwwOK    map[string]time.Time // www name -> when its DNS was seen pointing here
+	wwwNo    map[string]time.Time // www name -> when its DNS was last seen not pointing here (no lookup per handshake)
 }
 
 func (h *Host) registerDomains() {
@@ -88,6 +89,7 @@ func (h *Host) registerDomains() {
 	h.router.Handle("POST /projects/:id/unpublish", h.unpublishSite)
 	h.sites.runs = map[string]*siteRun{}
 	h.sites.wwwOK = map[string]time.Time{}
+	h.sites.wwwNo = map[string]time.Time{}
 	if h.opts.Sites != nil {
 		go h.sitesLoop()
 	}
@@ -470,9 +472,23 @@ func (h *Host) AllowCert(domain string) bool {
 	if ok && time.Since(seen) < 10*time.Minute {
 		return true
 	}
+	// A refusal is remembered for a minute: handshakes for a www name that does not point here (many, from a scanner)
+	// do not each cost a DNS lookup.
+	st.wwwMu.Lock()
+	no, refused := st.wwwNo[name]
+	st.wwwMu.Unlock()
+	if refused && time.Since(no) < time.Minute {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if here, _ := h.pointsHere(ctx, name); !here {
+		st.wwwMu.Lock()
+		if len(st.wwwNo) > 1000 {
+			clear(st.wwwNo)
+		}
+		st.wwwNo[name] = time.Now()
+		st.wwwMu.Unlock()
 		return false
 	}
 	st.wwwMu.Lock()

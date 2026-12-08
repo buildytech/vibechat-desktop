@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/live"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
@@ -216,6 +217,13 @@ func TestApexAndWWW(t *testing.T) {
 		t.Fatal("www certificate without a www record")
 	}
 	dns.a["www.example.org"] = []string{"192.0.2.10"}
+	// A refusal is remembered for a minute (no DNS lookup per handshake), then the new record counts.
+	if h.AllowCert("www.example.org") {
+		t.Fatal("the refusal was not remembered")
+	}
+	h.sites.wwwMu.Lock()
+	h.sites.wwwNo["www.example.org"] = time.Now().Add(-2 * time.Minute)
+	h.sites.wwwMu.Unlock()
 	if !h.AllowCert("www.example.org") {
 		t.Fatal("www certificate refused")
 	}

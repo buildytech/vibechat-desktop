@@ -68,7 +68,7 @@ Studio Settings → Models and keys does the same as `set-key` / `forget-key` ov
 
 - The form takes the host token; with two-factor sign-in on (Studio → Settings → Security) also a TOTP code or a
   one-time recovery code. The secret and the recovery codes are shown once.
-- Attempts are limited to 5 a minute per client address and 30 a minute for the server. The client address comes from
+- Attempts are limited to 5 a minute per client address and 300 a minute for the server. The client address comes from
   `X-Forwarded-For` only when the peer is listed in `VIBECHAT_TRUSTED_PROXIES` (the edge).
 - Session cookie: `HttpOnly`, `SameSite=Strict`, `Secure` when the request came over HTTPS (directly or through the
   edge). **Sign out** ends this session on the server; **Sign out everywhere** ends every session.

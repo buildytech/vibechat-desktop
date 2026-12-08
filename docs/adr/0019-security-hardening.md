@@ -43,7 +43,7 @@ A read-only audit of the private edition at app.buildy.tw and of the sandbox ser
    are the cases that matter. `systemd-creds` would bind the secret to the host, but it is not available inside these
    LXC containers and the hosts have no TPM. The files stay 0600 in 0700 folders; backups must be encrypted (restic
    does); a leaked snapshot means rotating the keys. Revisit when a host offers a TPM or an external KMS.
-5. **Sign-in.** Per-client limit (5 a minute per address, 30 a minute for the server); `X-Forwarded-For` is believed
+5. **Sign-in.** Per-client limit (5 a minute per address, 300 a minute for the server; raised from 30 on 2026-12-09 so a few addresses cannot lock the owner out); `X-Forwarded-For` is believed
    only from `VIBECHAT_TRUSTED_PROXIES` (rightmost untrusted hop). `POST /auth/logout`, `POST /auth/sessions/revoke-all`,
    `GET /auth/status`, and an optional TOTP second factor for the browser form (RFC 6238, SHA-1, 6 digits, 30 s, each
    step once; the secret in `<data>/auth/totp.json` 0600; ten one-time recovery codes kept as SHA-256 hashes; secret

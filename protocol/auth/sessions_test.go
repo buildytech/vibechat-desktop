@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/base32"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,6 +78,15 @@ func TestLoginLimitIsPerClient(t *testing.T) {
 	}
 	if c := post("secret-token", "203.0.113.20"); c != http.StatusOK {
 		t.Fatalf("another client is locked out by the noisy one: %d", c)
+	}
+	// Many noisy addresses (a small botnet) do not lock the owner out either.
+	for n := 0; n < 10; n++ {
+		for i := 0; i < 5; i++ {
+			post("wrong", fmt.Sprintf("198.51.100.%d", 100+n))
+		}
+	}
+	if c := post("secret-token", "203.0.113.21"); c != http.StatusOK {
+		t.Fatalf("ten noisy clients locked the owner out: %d", c)
 	}
 }
 
