@@ -4,6 +4,12 @@ Status: accepted (owner decisions of 2026-11-30 to 2026-12-02). Docs only: nothi
 implementation step is phase 1 below. Related: [ADR 0002](0002-coding-agent-adapters.md) (contour-based runtime, fail
 closed), [SLO targets](../slo.md), buildytech/studio ADR 0002 (host seam contract), buildytech/templates (templates.json).
 
+Update 2026-12-08: no longer docs only. On `vibechat-server`, the `edition.json` loader with fail-closed checks
+(`edition check|apply`) and Settings > Agents shipped in 0.2.15; the private-browser mode is served by `serve
+--allowed-host`, `--browser-login` and `--preview-public-suffix` ([ADR 0018](0018-public-preview-gateway.md)). The control
+plane and the SaaS phases live in [buildytech/control-plane](https://github.com/buildytech/control-plane). The text below is
+kept as decided.
+
 ## Context
 
 VibeChat today is a desktop app (Wails 3) that is a window to `vibechat-server` on the user's own Debian 13 server (one

@@ -2,6 +2,10 @@
 
 Status: accepted. Step 1 (the adapter seam, no behavior change) and step 2 (the Pi adapter, provider gateway, contour config; tested without provider keys) are implemented; step 3 and the live run are open (see Plan and "Step 2: what is verified").
 
+Update 2026-12-08: step 3 and the live run are done. Providers became data and the Pi contour ran live with the real
+Pi on Cloud.ru and OpenRouter (0.2.13); the Settings section shipped as Settings > Agents (0.2.15, see the addendum of
+[ADR 0003](0003-editions.md#addendum-settings--agents-bui-12)). The text below is kept as decided.
+
 Scope: VibeChat only (this repo's server and the Studio it serves). BuildY chat is a separate system of model providers (xAI-compatible: Grok API, OpenRouter) and is not touched here.
 
 ## Context

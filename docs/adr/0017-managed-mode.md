@@ -4,6 +4,10 @@ Status: accepted (owner decision of 2026-12-06, "go on" on the managed-mode plan
 the agent never gets network, managed mode is server-only, the contract locale is set per project in the switch
 wizard with `en` by default, and only the immediate rollback is in scope).
 
+Update 2026-12-08: later phases shipped after phase 1: tokens (2), writes and MCP (3, 4), the site graph (5), the
+content editor (6), data dumps and restore (7) and the Rust starter's host side (8b; the Rust starter has the read API
+and tokens only). See the phase notes below and [managed mode](../concepts/managed-mode.md).
+
 ## Context
 
 - The Go Laravel starter (fastygo/laravel-starter) keeps its data in SQLite (`storage/app/database.sqlite`). That is
