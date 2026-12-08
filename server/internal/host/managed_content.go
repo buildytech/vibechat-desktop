@@ -63,6 +63,7 @@ func (h *Host) registerManagedContent() {
 	h.router.Handle("GET /projects/:id/managed/entries/:entry/revisions", h.contentProxy("GET", "/revisions?entry_id=:entry"))
 	h.router.Handle("GET /projects/:id/managed/terms", h.contentProxy("GET", "/terms"))
 	h.router.Handle("GET /projects/:id/managed/graph", h.contentProxy("GET", "/graph"))
+	h.router.Handle("GET /projects/:id/managed/manifest", h.contentProxy("GET", "/manifest"))
 	h.router.Handle("GET /projects/:id/managed/media", h.contentProxy("GET", "/media"))
 	h.router.Handle("POST /projects/:id/managed/media", h.contentProxy("POST", "/media"))
 	h.router.Handle("GET /projects/:id/managed/media/:file", h.contentMedia)

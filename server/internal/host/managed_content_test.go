@@ -154,6 +154,10 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 	if code, out := call(t, m.host, "GET", base+"/graph", nil); code != 200 || len(out["nodes"].([]any)) != 1 || issued != 3 {
 		t.Fatalf("graph: %d %v (issued %d)", code, out, issued)
 	}
+	// The manifest (record kinds and their fields) for the Studio's kind picker.
+	if code, _ := call(t, m.host, "GET", base+"/manifest", nil); code != 200 || seen[len(seen)-1].URL.Path != "/api/v1/manifest" {
+		t.Fatalf("manifest: %d %v", code, seen[len(seen)-1].URL)
+	}
 	// each reissue revoked the Studio's older tokens, never the new one or someone else's
 	got := strings.Join(revoked, " ")
 	if !strings.Contains(got, "01JTOKEN000000000000000000") || !strings.Contains(got, "01JTOKEN000000000000000001") ||

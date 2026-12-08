@@ -52,6 +52,22 @@ func TestManagedTokensGoThroughTheSiteCommands(t *testing.T) {
 	if code != 200 || len(out["data"].([]any)) != 1 || len(out["scopes"].([]any)) == 0 {
 		t.Fatalf("list: %d %v", code, out)
 	}
+	// The presets come from the shared MCP contract: the recommended one is the default and never mints tokens.
+	presets, _ := out["presets"].([]any)
+	if len(presets) < 2 {
+		t.Fatalf("presets: %v", out["presets"])
+	}
+	first := presets[0].(map[string]any)
+	if first["id"] != "recommended" || first["default"] != true || len(first["tools"].([]any)) == 0 {
+		t.Fatalf("the default preset: %v", first)
+	}
+	for _, p := range presets {
+		for _, s := range p.(map[string]any)["scopes"].([]any) {
+			if s == "tokens:write" {
+				t.Fatalf("a preset grants tokens:write: %v", p)
+			}
+		}
+	}
 	for _, bad := range []map[string]any{
 		{"name": "", "scopes": []string{"entries:read"}},
 		{"name": "x", "scopes": []string{}},

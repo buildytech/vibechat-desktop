@@ -42,15 +42,21 @@ Any failure drops the new database and leaves the project on SQLite. **Rollback*
 | --- | --- | --- |
 | Read API `GET /api/v1/{manifest, openapi.json, entries, terms, taxonomies, comments, menus, settings, dictionary}` (published content, codex v0.4.0 schemas) | yes | yes |
 | API tokens (`bty_…`, SHA-256 at rest in the site, scopes, expiry 90 days by default, at most 365) | yes | yes |
-| REST writes, media, revisions | yes | not yet |
-| MCP endpoint `POST /mcp` (stateless) | yes | not yet |
-| Site graph `GET /api/v1/graph` | yes | not yet |
+| REST writes, media, revisions | yes | yes |
+| MCP endpoint `POST /mcp` (stateless; tools, scopes and presets from the shared contract [buildytech/mcp](https://github.com/buildytech/mcp)) | yes | yes |
+| Site graph `GET /api/v1/graph` | yes | yes |
 | Studio content editor | yes | not yet |
 | Dumps, import, restore, reset (Project settings → Managed mode → Data) | yes | host side has no Go-only check; not verified live on a Rust site |
 
 Token scopes: `entries:read|write`, `terms:read|write`, `comments:read|write`, `menus:read|write`,
 `settings:read|write`, `media:write`, `graph:read`, `revisions:read`, `tokens:write`. A `:write` scope implies the
-matching `:read`.
+matching `:read`. The scopes, the MCP tools and the token presets come from the shared contract
+[buildytech/mcp](https://github.com/buildytech/mcp) (`contract/tools.json`); both starters pin a tag of it and the host
+reads its scopes and presets from the same Go module.
+
+**Token presets.** Connect agent preselects **Recommended**: write entries and upload images, read terms, comments, the
+menu, settings, revisions and the graph (20 of the 28 tools). **Full editor** adds terms, comments, the menu and
+settings writes; **Read only** changes nothing; **Custom** picks scopes one by one. No preset grants `tokens:write`.
 
 **Conflicts.** With the Regular license, the last save wins across MCP, REST, the Studio editor and the site admin.
 Every save bumps the entry's version and keeps a revision. A strict mode answers 409 on a stale `If-Match` or

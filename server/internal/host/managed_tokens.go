@@ -209,7 +209,7 @@ func (h *Host) listManagedTokens(w http.ResponseWriter, r *http.Request, prm Par
 	if ans.Data == nil {
 		ans.Data = []siteToken{}
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": ans.Data, "scopes": managed.Scopes, "connect": h.connectInfo(p)})
+	WriteJSON(w, http.StatusOK, map[string]any{"data": ans.Data, "scopes": managed.Scopes, "presets": managed.Presets(), "connect": h.connectInfo(p)})
 }
 
 func (h *Host) createManagedToken(w http.ResponseWriter, r *http.Request, prm Params) {
