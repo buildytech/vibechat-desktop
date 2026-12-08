@@ -34,8 +34,9 @@ import (
 
 const (
 	studioTokenName = "BuildY Studio editor"
-	// studioTokenDays: the token is the host's own; it is reissued when the site refuses it.
-	studioTokenDays = 365
+	// studioTokenDays: the token is the host's own; it is reissued when the site refuses it (expired, revoked or
+	// missing a scope), so a short life costs nothing. A reissue revokes the Studio's older tokens.
+	studioTokenDays = 90
 	contentDir      = previewReportDir + "/content"
 	siteBodyMax     = 12 << 20
 	draftMax        = 2 << 20
@@ -116,7 +117,10 @@ func (h *Host) studioToken(ctx context.Context, p store.Project, fresh bool) (st
 		return "", err
 	}
 	var ans struct {
-		Token string `json:"token"`
+		Token  string `json:"token"`
+		Record struct {
+			ID string `json:"id"`
+		} `json:"record"`
 	}
 	if err := json.Unmarshal(raw, &ans); err != nil || ans.Token == "" {
 		return "", errors.New("the site answered an invalid token")
@@ -124,7 +128,33 @@ func (h *Host) studioToken(ctx context.Context, p store.Project, fresh bool) (st
 	if err := h.opts.Managed.Secrets.PutStudioToken(p.ID, ans.Token); err != nil {
 		return "", err
 	}
+	if ans.Record.ID != "" {
+		h.revokeOldStudioTokens(ctx, p, ans.Record.ID)
+	}
 	return ans.Token, nil
+}
+
+// revokeOldStudioTokens revokes every live Studio token of the site except keep (best effort: a failure only leaves
+// an old token to expire on its own).
+func (h *Host) revokeOldStudioTokens(ctx context.Context, p store.Project, keep string) {
+	raw, err := h.siteCommand(ctx, p, "managed:token-list")
+	if err != nil {
+		return
+	}
+	var ans struct {
+		Data []siteToken `json:"data"`
+	}
+	if json.Unmarshal(raw, &ans) != nil {
+		return
+	}
+	for _, t := range ans.Data {
+		if t.Name != studioTokenName || t.ID == keep || t.RevokedAt != "" || !tokenIDRe.MatchString(t.ID) {
+			continue
+		}
+		if _, err := h.siteCommand(ctx, p, "managed:token-revoke", t.ID); err != nil {
+			h.opts.Log(fmt.Sprintf("managed %s: could not revoke an old Studio token: %v", p.ID, err))
+		}
+	}
 }
 
 // siteResponse is one answer of the site's API.

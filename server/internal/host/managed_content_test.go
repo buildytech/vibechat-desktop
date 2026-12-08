@@ -2,11 +2,13 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -42,17 +44,29 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 		"bty_cccccccccc_0123456789abcdefghijklmnopqrstuvwxyz0123"}
 	var mu sync.Mutex
 	issued := 0
-	var createArgs []string
+	var createArgs, revoked []string
 	m.host.managed.siteCmd = func(_ context.Context, _ store.Project, args ...string) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if args[0] != "managed:token-create" {
+		switch args[0] {
+		case "managed:token-list":
+			var rows []string
+			for i := 0; i < issued; i++ {
+				rows = append(rows, fmt.Sprintf(`{"id":"01JTOKEN00000000000000000%d","name":"BuildY Studio editor","prefix":"x","scopes":[],"expires_at":"","created_at":""}`, i))
+			}
+			rows = append(rows, `{"id":"01JTOKEN0000000000000000ZZ","name":"Someone else","prefix":"y","scopes":[],"expires_at":"","created_at":""}`)
+			return []byte(`{"data":[` + strings.Join(rows, ",") + `]}`), nil
+		case "managed:token-revoke":
+			revoked = append(revoked, args[1])
+			return []byte(`{}`), nil
+		case "managed:token-create":
+		default:
 			return nil, context.Canceled
 		}
 		createArgs = args
 		tok := secrets[issued]
 		issued++
-		return []byte(`{"token":"` + tok + `","record":{"id":"01JTOKEN0000000000000000AB"}}`), nil
+		return []byte(`{"token":"` + tok + `","record":{"id":"01JTOKEN00000000000000000` + strconv.Itoa(issued-1) + `"}}`), nil
 	}
 	var seen []*http.Request
 	var bodies []string
@@ -104,7 +118,7 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 		r0.URL.Query().Has("evil") || r0.Header.Get("Authorization") != "Bearer "+secrets[0] || r0.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		t.Fatalf("the site call: %v %v %v", r0.URL, r0.Host, r0.Header)
 	}
-	if strings.Join(createArgs, " ") != "managed:token-create --name BuildY Studio editor --scopes "+strings.Join(studioScopes, ",")+" --days 365" {
+	if strings.Join(createArgs, " ") != "managed:token-create --name BuildY Studio editor --scopes "+strings.Join(studioScopes, ",")+" --days 90" {
 		t.Fatalf("token argv: %q", createArgs)
 	}
 	tokFile := filepath.Join(m.secrets, m.id+".studio-token")
@@ -139,6 +153,12 @@ func TestManagedContentGoesThroughTheSiteWithTheHostsToken(t *testing.T) {
 	// The graph: a 403 for an older token without graph:read reissues it once.
 	if code, out := call(t, m.host, "GET", base+"/graph", nil); code != 200 || len(out["nodes"].([]any)) != 1 || issued != 3 {
 		t.Fatalf("graph: %d %v (issued %d)", code, out, issued)
+	}
+	// each reissue revoked the Studio's older tokens, never the new one or someone else's
+	got := strings.Join(revoked, " ")
+	if !strings.Contains(got, "01JTOKEN000000000000000000") || !strings.Contains(got, "01JTOKEN000000000000000001") ||
+		strings.Contains(got, "01JTOKEN000000000000000002") || strings.Contains(got, "ZZ") {
+		t.Fatalf("revoked: %v", revoked)
 	}
 
 	// Images: only the site's own raster files.
