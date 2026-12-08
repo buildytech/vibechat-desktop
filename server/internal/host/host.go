@@ -136,6 +136,7 @@ func New(opts Options) *Host {
 	h.registerManaged()
 	h.registerDomains()
 	h.registerGit()
+	h.registerVariables()
 	return h
 }
 

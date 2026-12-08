@@ -34,6 +34,7 @@
 - [Preview domain](operations/preview-domain.md)
 - [Custom domains](operations/custom-domains.md)
 - [Git accounts and repositories](operations/git.md)
+- [Site variables (`[[NAME]]` macros)](operations/site-variables.md)
 
 ## Design and history
 

@@ -3,6 +3,7 @@
 Release notes live in [`docs/releases`](docs/releases), one file per version; the GitHub release text is
 taken from them. Newest first.
 
+- Unreleased (main): Site variables: `[[NAME]]` macros in files and records, `macros.json`, Apply with one commit, and a publish gate ([ADR 0022](docs/adr/0022-site-variables.md)).
 - [0.2.42](docs/releases/v0.2.42.md): Git fix: exact GitHub no-reply author address; allowlist and GitVerse notes.
 - [0.2.41](docs/releases/v0.2.41.md): Git accounts by token (GitHub, GitVerse, GitLab): push, fast-forward pull and deploy from a branch.
 - [0.2.40](docs/releases/v0.2.40.md): Custom domains: a project's own domain (CNAME or A, TXT check) serves its published production site, with certificates on demand.

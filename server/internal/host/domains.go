@@ -596,6 +596,10 @@ func (h *Host) publishBlocked(p store.Project, d store.Domain, hasDomain bool) s
 	if err := starterSupported(p, tpl); err != nil {
 		return "Publish supports the Laravel starters only: " + err.Error()
 	}
+	// Site variables (ADR 0022): the project's files here; the records are checked when Publish starts.
+	if names, err := h.macrosLeft(context.Background(), p, false); err == nil {
+		return macrosGate(names)
+	}
 	return ""
 }
 
@@ -730,6 +734,13 @@ func (h *Host) startPublish(p store.Project) (int, string) {
 	doms, _ := h.opts.Store.Domains()
 	d, has := doms[p.ID]
 	if why := h.publishBlocked(p, d, has); why != "" {
+		return http.StatusConflict, why
+	}
+	names, err := h.macrosLeft(context.Background(), p, true)
+	if err != nil {
+		return http.StatusConflict, "Publish checks the site variables in the site's records, and they cannot be read: " + redactManaged(err.Error())
+	}
+	if why := macrosGate(names); why != "" {
 		return http.StatusConflict, why
 	}
 	h.sites.mu.Lock()
