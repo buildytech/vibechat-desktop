@@ -1,7 +1,8 @@
 # Environment variables
 
-Every name the code reads, by name only. Values are never shown here; keys belong in a root-owned 0600 environment
-file of the service, never in a repository or on a command line.
+Every name the code reads, by name only. Values are never shown here. Keys belong in credential files
+(`/etc/vibechat/credentials/<NAME>`, see [hardening](../operations/hardening.md)), never in a repository or on a
+command line.
 
 ## Server: paths and listeners
 
@@ -14,6 +15,7 @@ file of the service, never in a repository or on a command line.
 | `VIBECHAT_ALLOWED_HOSTS` | empty | `serve --allowed-host` |
 | `VIBECHAT_PREVIEW_PUBLIC_SUFFIX` | empty | `serve --preview-public-suffix` |
 | `VIBECHAT_BROWSER_LOGIN` | off | `1` = `serve --browser-login` |
+| `VIBECHAT_TRUSTED_PROXIES` | empty | `serve --trusted-proxies`: comma-separated addresses or CIDR prefixes of the TLS edge; only from them is `X-Forwarded-For` used for the sign-in limit (`127.0.0.1` behind a local forwarder) |
 | `VIBECHAT_TOOLS_ISOLATION` | empty (`require` in the service unit) | `require`: never run project tools without bubblewrap |
 
 ## Server: agents and providers
@@ -23,9 +25,10 @@ file of the service, never in a repository or on a command line.
 | `VIBECHAT_CONTOUR_FILE` | path of `contour.json` (default `<data>/contour.json`) |
 | `VIBECHAT_PI_NODE` | Node binary for Pi (else `node` on `PATH`) |
 | `VIBECHAT_PI_DIR` | folder of the installed Pi |
-| `VIBECHAT_YANDEX_API_KEY` | key of the Yandex preset (secret) |
-| `VIBECHAT_GIGACHAT_AUTH_KEY` | authorization key of the GigaChat preset (secret) |
-| `VIBECHAT_<NAME>_KEY` | key of an OpenAI-compatible provider, as named by its `keyEnv` (secret), for example `VIBECHAT_CLOUDRU_KEY`, `VIBECHAT_OPENROUTER_KEY` |
+| `VIBECHAT_YANDEX_API_KEY` | key of the Yandex preset (secret; a credential file of that name) |
+| `VIBECHAT_GIGACHAT_AUTH_KEY` | authorization key of the GigaChat preset (secret; a credential file of that name) |
+| `VIBECHAT_<NAME>_KEY` | key of an OpenAI-compatible provider, as named by its `keyEnv` (secret), for example `VIBECHAT_CLOUDRU_KEY`, `VIBECHAT_OPENROUTER_KEY`. Read from `$CREDENTIALS_DIRECTORY/<NAME>` or `/etc/vibechat/credentials/<NAME>`; an environment variable of the name still works but is moved into memory, removed from the environment and logged |
+| `CREDENTIALS_DIRECTORY` | set by systemd with `LoadCredential=`; read before `/etc/vibechat/credentials` (cleared inside Incus/LXC containers) |
 | `VIBECHAT_BRIDGE_DIR` | where to look first for the Cursor bridge (`manifest.json`); else next to the executable |
 
 The Cursor key is **not** read from the environment: it comes only from `set-key` or Settings.
@@ -42,7 +45,10 @@ The Cursor key is **not** read from the environment: it comes only from `set-key
 
 ## Internal (set by the server for its children)
 
-`VIBECHAT_GW_SOCK`, `VIBECHAT_GW_PORT` (the Pi provider gateway inside the jail). Do not set them.
+`VIBECHAT_GW_SOCK`, `VIBECHAT_GW_PORT` (the Pi provider gateway inside the jail), and
+`CURSOR_SANDBOX_LINUX_BACKEND=bubblewrap` (the Cursor bridge and its sandbox preflight: the agent shell's own PID
+namespace). Do not set them. The bridge's environment never carries `CURSOR_API_KEY`, other inherited `CURSOR_*` /
+`__CURSOR_*` names, or `VIBECHAT_*_KEY`.
 
 ## Desktop app
 

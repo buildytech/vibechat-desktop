@@ -13,6 +13,8 @@ service user: `sudo -u vibechat vibechat-server …`. Commands that install soft
 | `forget-key` (or `--forget-key`) | removes the stored Cursor key |
 | `--check-key` (or `check-key`) | checks the stored Cursor key against Cursor through the real bridge, and says when it is the wrong type of key |
 | `set-postgres-admin` | reads a PostgreSQL admin URL from stdin, tests it, stores it in `<data>/secrets/postgres-admin-url` (0600); enables [managed mode](../concepts/managed-mode.md) |
+| `credentials list` | lists the Pi provider keys the server would load and where each comes from (names only) |
+| `credentials import <envfile>` | as root: moves the `VIBECHAT_*_KEY` lines of an old EnvironmentFile into `/etc/vibechat/credentials/` (one 0600 file per key, owned by `vibechat`) ([hardening](../operations/hardening.md)) |
 | `doctor` | checks the install, one line per check ([diagnostics](../operations/diagnostics.md)) |
 | `edition check <edition.json>` | validates an edition for this server, fail-closed |
 | `edition apply <edition.json>` | validates it and writes the `contour.json` it implies, then names the key variables to set ([edition.json](edition-json.md)) |
@@ -36,5 +38,6 @@ service user: `sudo -u vibechat vibechat-server …`. Commands that install soft
 | `--allowed-host` | `VIBECHAT_ALLOWED_HOSTS` | empty | private-browser: comma-separated domains served by your TLS reverse proxy |
 | `--preview-public-suffix` | `VIBECHAT_PREVIEW_PUBLIC_SUFFIX` | empty | private-browser: previews also answer `https://<id>.<suffix>/` ([ADR 0018](../adr/0018-public-preview-gateway.md)) |
 | `--browser-login` | `VIBECHAT_BROWSER_LOGIN=1` | off | private-browser: sign in with the host token in a browser form (`/auth/login`) |
+| `--trusted-proxies` | `VIBECHAT_TRUSTED_PROXIES` | empty | private-browser: addresses or CIDR prefixes of the TLS edge whose `X-Forwarded-For` names the client for the sign-in limit |
 
 See [desktop and web](../concepts/desktop-and-web.md) for how these combine.

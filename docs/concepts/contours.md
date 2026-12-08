@@ -32,8 +32,10 @@ not list has no adapter: a Pi-only server starts no Cursor bridge and has no Cur
   or a list of blocks for any OpenAI-compatible endpoint (Cloud.ru, OpenRouter, a vLLM gateway). The first block is
   the default and the model menu follows the list. Example:
   [`docs/contours/ru-cloudru-openrouter.json`](../contours/ru-cloudru-openrouter.json).
-- Keys live only in the server's environment, for example in a root-owned 0600 `EnvironmentFile` of a systemd
-  drop-in. The gateway reads them for each request and adds them to the upstream call; the agent never sees them.
+- Keys live in credential files, one per key (`/etc/vibechat/credentials/VIBECHAT_<NAME>_KEY`, 0600, or systemd's
+  `$CREDENTIALS_DIRECTORY`), read once at start into the server's memory; never in its environment
+  ([hardening](../operations/hardening.md#pi-provider-keys-credential-files)). The gateway adds them to each upstream
+  call; the agent never sees them.
 - `vibechat-server egress-domains` prints the provider hosts to add to the container's allowlist.
 - Pi lists only the providers whose key is set. Settings → Agents shows `provider_key_missing` otherwise.
 - Status of the providers: Cloud.ru (GigaChat-4) and OpenRouter (gpt-oss-120b) were run live with real Pi

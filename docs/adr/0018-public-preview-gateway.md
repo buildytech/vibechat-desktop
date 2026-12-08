@@ -3,6 +3,8 @@
 Status: accepted (owner decision of 2026-12-06: previews of the private edition at app.buildy.tw open from a remote
 browser at `https://<projectId>.preview.app.buildy.tw`; the owner pointed `*.preview.app.buildy.tw` at the server).
 Extends [ADR 0003](0003-editions.md) (private-browser profile) and the preview gateway of `server/internal/preview`.
+Note of 2026-12-08 ([ADR 0019](0019-security-hardening.md)): a suffix on a separate registrable domain is supported and
+recommended; see [preview domain](../operations/preview-domain.md).
 
 ## Context
 

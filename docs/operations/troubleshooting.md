@@ -32,7 +32,7 @@ The message says which case it is:
 | --- | --- | --- |
 | "The agent is off on this machine: …" | the adapter's preflight failed: for Cursor the bridge or its sandbox helper is missing or broken; for Pi no bubblewrap, no Node 22.19+, no pinned Pi or no models | run `vibechat-server doctor`; reinstall the package for a broken bridge; see [contours](../concepts/contours.md) |
 | "The agent runtime is not part of this build" | the chat's runtime has no adapter on this server (the edition does not list it) | Settings → Agents, or `edition apply` with the right `runtimes` |
-| a missing credential | no Cursor key, or no key for the chosen provider | set it in Settings → Models and keys or with `set-key`; for Pi, set `VIBECHAT_<NAME>_KEY` and restart |
+| a missing credential | no Cursor key, or no key for the chosen provider | set it in Settings → Models and keys or with `set-key`; for Pi, put `VIBECHAT_<NAME>_KEY` in `/etc/vibechat/credentials/` ([hardening](hardening.md#pi-provider-keys-credential-files)) and restart; `vibechat-server credentials list` shows what was loaded |
 
 `vibechat-server --check-key` tells whether the stored Cursor key works and whether it is the right type of key.
 
@@ -54,8 +54,21 @@ frames such names.
 - **"Live preview of a Go project needs Go on the server"**: run `sudo vibechat-server ensure-go`.
 - **"Live preview needs Bun"**: install Bun on the server (the wizard does) and restart.
 - **"git is required to create projects"**: install git and restart.
-- **A web login says "too many attempts"**: the page says "Too many attempts: wait a minute."; the limit is 5 a minute for the whole server.
+- **A web login says "too many attempts"**: the page says "Too many attempts: wait a minute."; the limit is 5 a minute
+  per client address and 30 a minute for the server. If everyone is limited together, the server sees the edge's
+  address: set `VIBECHAT_TRUSTED_PROXIES` to it (`127.0.0.1` behind a local forwarder).
 - **Signed out after an update**: web sessions are kept in memory, so every restart signs you out.
+- **Lost the authenticator app**: sign in with one of the recovery codes (each works once), then turn two-factor
+  sign-in off and on again in Settings → Security for new codes. Lost every code too: `sudo rm
+  /var/lib/vibechat/auth/totp.json` and restart the service.
+- **"credential VIBECHAT_… not used: … readable by others"** in the log: `chmod 600` the file and `chown vibechat:vibechat` it.
+- **"credential VIBECHAT_… came from the environment"**: the key still comes from an `EnvironmentFile`; run
+  `sudo vibechat-server credentials import <that file>`, remove the drop-in line and restart.
+- **`doctor` says the agent shell shares the host's PID namespace**: the bubblewrap backend of the Cursor sandbox is
+  not usable (bubblewrap missing, or user namespaces off). Install `bubblewrap` and check
+  `sysctl kernel.unprivileged_userns_clone` (Debian) and `user.max_user_namespaces`.
+- **A preview frame stays blank on a separate preview domain**: the browser blocks the partitioned cookie; use
+  **Open in new window** ([preview domain](preview-domain.md)).
 - **An import is refused**: the message names the rule; see
   [first project](../getting-started/first-project.md#import-a-zip).
 - **A provider host is unreachable from the Pi contour**: add the hosts that `vibechat-server egress-domains` prints

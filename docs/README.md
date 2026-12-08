@@ -30,6 +30,8 @@
 - [Diagnostics](operations/diagnostics.md)
 - [Troubleshooting](operations/troubleshooting.md)
 - [Licenses](operations/licenses.md)
+- [Hardening](operations/hardening.md)
+- [Preview domain](operations/preview-domain.md)
 
 ## Design and history
 
