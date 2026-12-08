@@ -41,6 +41,21 @@ Project settings > Git: choose the account, pick a repository (or create a new p
 Use an empty repository or a new branch name: the first Push creates the branch. A branch with history from elsewhere
 is refused, never overwritten.
 
+## Outbound allowlist
+
+A server whose container may only reach listed hosts ([outbound allowlist](../getting-started/server.md#outbound-allowlist))
+needs the provider's hosts on that list: GitHub's are there already (`github.com`, `api.github.com`); add `gitverse.ru`
+and `api.gitverse.ru` for GitVerse, or your GitLab host, to the names file of the allowlist and run its refresh. Without
+them adding the account fails with "GitVerse is not reachable".
+
+## GitVerse notes
+
+- A token without the profile right gets 403 from `GET /user`; the account is then checked through the repository list
+  and shows no login. Set the commit author in Project settings > Git, or commits use a placeholder no-reply address.
+- The API creates personal repositories only (`POST /user/repos`). For an organisation, create the repository on
+  gitverse.ru and pick it from the list or type `owner/name` or its `https://gitverse.ru/...` address.
+- A new repository's default branch is `master`; any branch name works, the first Push creates it.
+
 ## Checks
 
 - `grep -r <a few characters of the token> /var/lib/vibechat` finds nothing (the token is sealed);

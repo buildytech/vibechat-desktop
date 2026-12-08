@@ -145,3 +145,20 @@ func TestVaultWithAGivenKey(t *testing.T) {
 		t.Fatal("bad key accepted")
 	}
 }
+
+func TestGitHubNoReplyKeepsLargeIDs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-OAuth-Scopes", "repo")
+		_, _ = w.Write([]byte(`{"id":103308700,"login":"octo","name":"Octo"}`))
+	}))
+	defer srv.Close()
+	p, _ := New(GitHub, "")
+	p = p.WithEndpoints(srv.URL, "https://github.com/")
+	id, err := p.Whoami(t.Context(), "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.NoReplyEmail(id.Login, id.UserID); got != "103308700+octo@users.noreply.github.com" {
+		t.Fatalf("no-reply %q", got)
+	}
+}

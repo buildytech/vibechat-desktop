@@ -271,9 +271,9 @@ func (p *Provider) Whoami(ctx context.Context, token string) (Identity, error) {
 		return id, nil
 	default:
 		var u struct {
-			ID    any    `json:"id"`
-			Login string `json:"login"`
-			Name  string `json:"name"`
+			ID    json.Number `json:"id"` // GitHub ids exceed float precision in %v form; GitVerse may send a string
+			Login string      `json:"login"`
+			Name  string      `json:"name"`
 		}
 		hdr, code, err := p.call(ctx, token, "GET", "/user", nil, &u)
 		if err != nil && p.Kind == GitVerse && code == http.StatusForbidden {
@@ -288,10 +288,7 @@ func (p *Provider) Whoami(ctx context.Context, token string) (Identity, error) {
 		if err != nil {
 			return Identity{}, err
 		}
-		id := Identity{Login: u.Login, Name: u.Name, UserID: fmt.Sprint(u.ID)}
-		if u.ID == nil {
-			id.UserID = ""
-		}
+		id := Identity{Login: u.Login, Name: u.Name, UserID: u.ID.String()}
 		if s := hdr.Get("X-OAuth-Scopes"); s != "" {
 			for _, x := range strings.Split(s, ",") {
 				if x = strings.TrimSpace(x); x != "" {
