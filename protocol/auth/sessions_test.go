@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -201,7 +202,7 @@ func TestTOTPSecondFactor(t *testing.T) {
 		t.Fatalf("recovery codes: %v", recovery)
 	}
 	raw, _ := os.ReadFile(path)
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("totp.json mode %v", st.Mode())
 	}
 	for _, rc := range recovery {
