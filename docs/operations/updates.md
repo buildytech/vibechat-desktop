@@ -15,10 +15,11 @@ package with `apt-get install` (so new dependencies are pulled). The package's p
 `vibechat-server update --check` only says whether an update exists. The result is kept in
 `<data>/update-status.json`.
 
-**Update now** in Settings → Server calls `POST /host/update`: the service user writes the request file and the path
-unit starts the root service. The service user and the agents never get root or sudo. After the install the window
-reconnects and shows the new version. Servers of 0.2.18 and earlier do not have the route; Settings then shows
-`sudo vibechat-server update` ([ADR 0007](../adr/0007-on-demand-update.md)).
+**Update now** in Settings → Server is a desktop app feature: the app calls `POST /host/update` with its token, the
+service user writes the request file and the path unit starts the root service. The service user and the agents never
+get root or sudo. After the install the window reconnects and shows the new version. In the web Studio, and with a
+server of 0.2.18 or earlier, Settings shows `sudo vibechat-server update` instead
+([ADR 0007](../adr/0007-on-demand-update.md)).
 
 The sum proves the download is intact, not who made it: releases are not signed yet
 ([weak spots](../concepts/security-and-keys.md#known-weak-spots)).

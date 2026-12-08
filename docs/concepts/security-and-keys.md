@@ -33,8 +33,10 @@ Studio Settings → Models and keys does the same as `set-key` / `forget-key` ov
 
 ## What leaves the server
 
-- **The browser never receives a key.** The API returns only a mask (the last four characters) and a status such as
-  `no_key` or `provider_key_missing`. Keys are never logged and never put in argv or URLs (`internal/secrets`).
+- **The browser sends the Cursor key once and never receives it back.** Saving it in Settings sends it to the
+  server over the tunnel or your HTTPS proxy (`PUT /runtime/v1/me/credentials/…`); the Studio keeps no copy. Pi
+  provider keys cannot be entered in the Studio at all. The API returns only a mask (the last four characters) and
+  a status such as `no_key` or `provider_key_missing`. Keys are never logged and never put in argv or URLs (`internal/secrets`).
 - **Cursor contour:** the key goes to the `cursor-sdk-bridge` child process in its environment (`CURSOR_API_KEY`),
   and from there to the Cursor API.
 - **Pi contour:** the provider gateway (`internal/providergw`) adds the provider key to each upstream request. The
