@@ -102,7 +102,7 @@ ct dpkg-query -W -f '${Status}' unattended-upgrades | grep -q 'install ok instal
 ct sh -c 'command -v cc' >/dev/null || fail "no C compiler in the container (Rust projects, ADR 0005)"
 ct sh -c 'command -v make && command -v rg' >/dev/null || fail "no make or rg in the container (the agent's offline shell, ADR 0011)"
 # The agent's shell itself (the SDK sandbox helper, as a Cursor agent's shell runs): make, rg, the C headers, no network.
-grep -qE '^ok +agent shell +no network; .*make, rg, .*headers' <<<"$doc" || fail "doctor: the agent's shell lacks make, rg or the C headers, or reaches the network"
+grep -qE '^ok +agent shell +no network, own PID namespace; .*make, rg, .*headers' <<<"$doc" || fail "doctor: the agent's shell lacks make, rg or the C headers, reaches the network, or shares the host's PID namespace"
 grep -qE '^ok +agent shell +.*ui8px' <<<"$doc" || fail "doctor: ui8px does not lint offline in the agent's shell (ADR 0013)"
 [ "$(in_vm incus config get "$c" snapshots.schedule)" = @daily ] && [ "$(in_vm incus config get "$c" snapshots.expiry)" = 7d ] || fail "snapshot schedule"
 [ -n "$(in_vm swapon --noheadings --show=NAME)" ] || fail "no swap on the host"
