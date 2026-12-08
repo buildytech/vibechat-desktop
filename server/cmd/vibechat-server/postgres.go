@@ -9,12 +9,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
-
-	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 	"strings"
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/managed"
+	"github.com/buildytech/vibechat-desktop/server/internal/procgroup"
 )
 
 // adminRole is the cluster role ensure-postgres makes for the host: LOGIN, CREATEDB and CREATEROLE, no superuser
