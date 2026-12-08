@@ -148,6 +148,10 @@ func preflight(helper string) error {
 	defer cancel()
 	cmd := procgroup.CommandContext(ctx, helper, append([]string{"--policy", file, "--preflight-only", "--"}, noop...)...)
 	cmd.Dir = dir
+	if runtime.GOOS == "linux" {
+		// The backend the agent shells use (bridge.SandboxBackendEnv): bubblewrap must work here, not only Landlock.
+		cmd.Env = append(os.Environ(), bridge.SandboxBackendEnv)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		var ee *exec.ExitError
@@ -193,7 +197,8 @@ func (r *Runner) client(ctx context.Context) (*bridge.Process, error) {
 	return r.clientFor(ctx, key)
 }
 
-// clientFor returns a bridge running with key (CURSOR_API_KEY in its env), restarting the one of another key.
+// clientFor returns a bridge for key (the key is not in its environment: requests carry it), restarting the one of
+// another key.
 func (r *Runner) clientFor(ctx context.Context, key string) (*bridge.Process, error) {
 	if r.sandbox != nil {
 		return nil, r.sandbox
@@ -275,8 +280,8 @@ func IsUnauthenticated(err error) bool {
 	return false
 }
 
-// catalogRequest carries the key for the catalog calls (Me, ListModels): unlike agent runs the bridge does not fall
-// back to its CURSOR_API_KEY env there. The key travels only in this loopback request body (bearer-authenticated),
+// catalogRequest carries the key for the catalog calls (Me, ListModels), as agentOptions does for agent runs: the
+// bridge has no CURSOR_API_KEY in its environment. The key travels only in this loopback request body (bearer-authenticated),
 // never in argv, a URL or a file.
 func (r *Runner) catalogRequest() map[string]any {
 	key, _ := r.o.Keys.Key()
@@ -366,9 +371,12 @@ func (r *Runner) MarkUnavailable(modelID string, err error) bool {
 	return true
 }
 
-func agentOptions(cwd string, model Selection, sandboxed bool) map[string]any {
+func agentOptions(cwd string, model Selection, sandboxed bool, key string) map[string]any {
 	return map[string]any{
 		"model": model,
+		// The key travels in the request body only: the bridge has none in its environment, which every agent shell
+		// inherits (and the SDK snapshots into its store).
+		"apiKey": key,
 		"local": map[string]any{
 			"cwd": []string{cwd},
 			// PROJECT: the template's AGENTS.md / .cursor/rules guide the agent (project hooks.json / sandbox.json are
@@ -400,7 +408,11 @@ func (r *Runner) sandboxed() bool {
 // workspace checks apply either way.
 func (r *Runner) withSandboxFallback(cwd string, model Selection, call func(map[string]any) error) error {
 	on := r.sandboxed()
-	err := call(agentOptions(cwd, model, on))
+	key := ""
+	if r.o.Keys != nil {
+		key, _ = r.o.Keys.Key()
+	}
+	err := call(agentOptions(cwd, model, on, key))
 	if on && sandboxUnsupported(err) {
 		r.mu.Lock()
 		r.noSandbox = true
@@ -408,7 +420,7 @@ func (r *Runner) withSandboxFallback(cwd string, model Selection, call func(map[
 		if r.o.Log != nil {
 			r.o.Log("agent: the bridge does not support the SDK sandbox here (" + err.Error() + "); running agents without it (permission hooks still apply)")
 		}
-		err = call(agentOptions(cwd, model, false))
+		err = call(agentOptions(cwd, model, false, key))
 	}
 	return err
 }
@@ -513,11 +525,12 @@ func (r *Runner) Cancel(ctx context.Context, agentID, runID string) error {
 }
 
 // RuntimeReadPaths are the extra read-only paths of the agent's shell sandbox: the folders holding bun and node (when
-// they are outside the SDK's system paths) and, on Linux, /proc and the THP setting Bun reads at start.
+// they are outside the SDK's system paths) and, on Linux, the THP setting Bun reads at start. /proc is not one of
+// them: the bubblewrap backend (bridge.SandboxBackendEnv) mounts a fresh /proc of the shell's own PID namespace.
 func RuntimeReadPaths(lookPath func(string) (string, error)) []string {
 	var out []string
 	if runtime.GOOS == "linux" {
-		out = append(out, "/proc", "/sys/kernel/mm/transparent_hugepage")
+		out = append(out, "/sys/kernel/mm/transparent_hugepage")
 	}
 	seen := map[string]bool{}
 	for _, tool := range []string{"bun", "node"} {

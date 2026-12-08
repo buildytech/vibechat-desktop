@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +21,9 @@ import (
 // StartOptions configure one bridge process.
 type StartOptions struct {
 	Install Install
-	// Key is the Cursor API key; it goes into the child's environment only.
+	// Key is the Cursor API key. It is never put in the child's environment (the SDK hands its environment to every
+	// agent shell, which would see it and record it in its environment snapshot): requests carry it in their body
+	// (AgentOptions.apiKey, the catalog's options.apiKey). Here it only names the process and redacts its log.
 	Key string
 	// Home is the private agent home (HOME / USERPROFILE of the bridge): user-level .cursor/hooks.json and
 	// sandbox.json live there, out of the agent's reach.
@@ -70,7 +73,7 @@ func Start(ctx context.Context, o StartOptions) (*Process, error) {
 	}
 	cmd := procgroup.Command(o.Install.Executable(), "--host", "127.0.0.1", "--port", "0", "--state-root", o.StateRoot)
 	cmd.Dir = o.Home
-	cmd.Env = withExtra(childEnv(o.Env, o.Key, o.Home), o.Extra)
+	cmd.Env = withExtra(childEnv(o.Env, o.Home), o.Extra)
 	if dropped := droppedCursorVars(o.Env); len(dropped) > 0 && o.Log != nil {
 		o.Log("bridge: not passing inherited " + strings.Join(dropped, ", ") + " (the app uses the default Cursor backend and its own key)")
 	}
@@ -251,8 +254,14 @@ func (p *Process) Close() {
 
 func (p *Process) kill() { procgroup.Stop(p.cmd, p.done, time.Second) }
 
-// childEnv is base without any CURSOR_API_KEY / HOME / USERPROFILE, plus the key and the private home.
-func childEnv(base []string, key, home string) []string {
+// SandboxBackendEnv selects the bubblewrap backend of the SDK's sandbox helper on Linux: unlike its default
+// Landlock-only backend it gives every agent shell its own PID namespace and a fresh /proc, so the shell sees neither
+// the server's nor the bridge's processes (their /proc entries, command lines, environment).
+const SandboxBackendEnv = "CURSOR_SANDBOX_LINUX_BACKEND=bubblewrap"
+
+// childEnv is base without any CURSOR_API_KEY / HOME / USERPROFILE / other CURSOR_* names, plus the private home and,
+// on Linux, the sandbox backend. The Cursor key is not in it (see StartOptions.Key).
+func childEnv(base []string, home string) []string {
 	if base == nil {
 		base = os.Environ()
 	}
@@ -265,13 +274,19 @@ func childEnv(base []string, key, home string) []string {
 			continue
 		}
 		// Any other inherited CURSOR_* (CURSOR_BACKEND_URL, CURSOR_DATA_DIR, …) would redirect the bridge to another
-		// backend or state: the app always talks to the default Cursor backend.
-		if strings.HasPrefix(up, "CURSOR_") {
+		// backend or state: the app always talks to the default Cursor backend. The SDK's own __CURSOR_* names (an
+		// outer sandbox's __CURSOR_SANDBOX_ENV_RESTORE re-exports a whole environment, keys included, in every shell)
+		// are dropped too.
+		if cursorName(up) {
 			continue
 		}
 		out = append(out, kv)
 	}
-	return append(out, "CURSOR_API_KEY="+key, "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	out = append(out, "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	if runtime.GOOS == "linux" {
+		out = append(out, SandboxBackendEnv)
+	}
+	return out
 }
 
 // withExtra sets each KEY=VALUE of extra on env (replacing an earlier value of the name); the key, HOME and the
@@ -286,7 +301,7 @@ func withExtra(env, extra []string) []string {
 		}
 		switch {
 		case up == "CURSOR_RIPGREP_PATH":
-		case up == "HOME", up == "USERPROFILE", up == "XDG_CONFIG_HOME", strings.HasPrefix(up, "CURSOR_"):
+		case up == "HOME", up == "USERPROFILE", up == "XDG_CONFIG_HOME", cursorName(up):
 			continue
 		}
 		kept := env[:0:0]
@@ -308,11 +323,16 @@ func droppedCursorVars(base []string) []string {
 	var out []string
 	for _, kv := range base {
 		name, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(strings.ToUpper(name), "CURSOR_") {
+		if cursorName(strings.ToUpper(name)) {
 			out = append(out, name)
 		}
 	}
 	return out
+}
+
+// cursorName reports an upper-cased environment name the bridge must not inherit: CURSOR_* and the SDK's __CURSOR_*.
+func cursorName(up string) bool {
+	return strings.HasPrefix(strings.TrimLeft(up, "_"), "CURSOR_")
 }
 
 // Redact removes key from s.

@@ -10,15 +10,22 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-func TestChildEnvCarriesTheKeyOnlyOnce(t *testing.T) {
-	env := childEnv([]string{"PATH=/bin", "CURSOR_API_KEY=old", "HOME=/home/u", "USERPROFILE=x"}, "new", "/agent")
-	joined := strings.Join(env, "\n")
-	if strings.Count(joined, "CURSOR_API_KEY=") != 1 || !strings.Contains(joined, "CURSOR_API_KEY=new") {
+// The bridge's environment is what every agent shell inherits: it never carries a Cursor key (an inherited one is
+// dropped too); the key travels in the request bodies only.
+func TestChildEnvNeverCarriesTheKey(t *testing.T) {
+	env := childEnv([]string{"PATH=/bin", "CURSOR_API_KEY=old", "cursor_api_key=x", "HOME=/home/u", "USERPROFILE=x",
+		"__CURSOR_SANDBOX_ENV_RESTORE=builtin export CURSOR_API_KEY='old'"}, "/agent")
+	joined := strings.Join(withExtra(env, []string{"CURSOR_API_KEY=extra", "CARGO_HOME=/c"}), "\n")
+	if strings.Contains(strings.ToUpper(joined), "CURSOR_API_KEY") {
 		t.Fatalf("key env: %q", joined)
+	}
+	if runtime.GOOS == "linux" && !strings.Contains(joined, SandboxBackendEnv) {
+		t.Fatalf("no bubblewrap sandbox backend: %q", joined)
 	}
 	if !strings.Contains(joined, "HOME=/agent") || strings.Contains(joined, "/home/u") {
 		t.Fatalf("home env: %q", joined)
@@ -28,7 +35,7 @@ func TestChildEnvCarriesTheKeyOnlyOnce(t *testing.T) {
 // An inherited CURSOR_BACKEND_URL (or any CURSOR_*) must not steer the bridge to another backend.
 func TestChildEnvDropsInheritedCursorVars(t *testing.T) {
 	base := []string{"PATH=/bin", "Cursor_Backend_Url=https://elsewhere", "CURSOR_DATA_DIR=/x", "HTTPS_PROXY=http://p:3128"}
-	joined := strings.Join(childEnv(base, "k", "/agent"), "\n")
+	joined := strings.Join(childEnv(base, "/agent"), "\n")
 	if strings.Contains(joined, "elsewhere") || strings.Contains(joined, "CURSOR_DATA_DIR") || !strings.Contains(joined, "HTTPS_PROXY=") {
 		t.Fatalf("env: %q", joined)
 	}

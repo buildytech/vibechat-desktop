@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/agenttools"
@@ -53,6 +54,9 @@ func ProbeShell(ctx context.Context, install bridge.Install, tmp, cwd, script st
 	}
 	t := filepath.Join(scratch, "tmp")
 	env = setEnv(env, "TMPDIR="+t, "TMP="+t, "TEMP="+t, "CURSOR_SANDBOX=native")
+	if runtime.GOOS == "linux" {
+		env = setEnv(env, bridge.SandboxBackendEnv)
+	}
 	cmd := procgroup.CommandContext(ctx, install.SandboxHelper(), "--policy", file, "--", "/bin/bash", "-c", script)
 	cmd.Dir, cmd.Env = cwd, env
 	return cmd.CombinedOutput()

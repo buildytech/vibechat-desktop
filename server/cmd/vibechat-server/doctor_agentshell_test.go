@@ -7,7 +7,7 @@ import (
 
 func TestAgentShellResult(t *testing.T) {
 	c := agentShellResult("have make\nhave rg\nnone cargo\nnone tailwind\nhave headers\nnet closed\n")
-	if c.level != "ok" || !strings.Contains(c.detail, "no network; make, rg, headers") {
+	if c.level != "ok" || !strings.Contains(c.detail, "no network, own PID namespace; make, rg, headers") {
 		t.Fatalf("%+v", c)
 	}
 	if c := agentShellResult("miss make\nhave rg\nhave headers\nnet closed\n"); c.level != "warn" || !strings.Contains(c.detail, "missing make") {
@@ -21,5 +21,11 @@ func TestAgentShellResult(t *testing.T) {
 	}
 	if c := agentShellResult("have make\nhave rg\nhave headers\nnet open\n"); c.level != "FAIL" {
 		t.Fatalf("an open network must fail: %+v", c)
+	}
+	if c := agentShellResult("have make\nhave rg\nhave headers\nnet closed\npidns shared\nkeyenv absent\n"); c.level != "FAIL" {
+		t.Fatalf("a shared PID namespace must fail: %+v", c)
+	}
+	if c := agentShellResult("have make\nhave rg\nhave headers\nnet closed\npidns own\nkeyenv present\n"); c.level != "FAIL" {
+		t.Fatalf("a Cursor key in the shell environment must fail: %+v", c)
 	}
 }

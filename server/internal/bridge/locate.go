@@ -1,6 +1,7 @@
 // Package bridge runs the official cursor-sdk-bridge (github.com/cursor/sdk-bridge, protocol sdk.v1) as a child process
-// and talks Connect JSON to it over loopback HTTP/1.1. The Cursor key reaches the bridge only through its environment
-// (CURSOR_API_KEY); request bodies leave api_key empty so the bridge falls back to it. The SDK sandbox needs the native
+// and talks Connect JSON to it over loopback HTTP/1.1. The Cursor key reaches the bridge only in request bodies
+// (AgentOptions.apiKey, the catalog's options.apiKey), never through its environment: the SDK passes its environment
+// on to every agent shell. The SDK sandbox needs the native
 // helper @cursor/sdk-<os>-<arch> next to the bridge executable (bin/node_modules/@cursor/...); without it the host
 // reports agent_sandbox=false and refuses to start the agent (fail closed).
 package bridge

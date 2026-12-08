@@ -180,7 +180,9 @@ elif d="$(mktemp -d 2>/dev/null)" && printf '<div class="p-4"></div>\n' >"$d/a.h
 else echo "miss ui8px"; fi
 if command -v go >/dev/null && v="$(go env GOVERSION 2>/dev/null)"; then echo "have go $v"; fi
 if [ -r /usr/include/stdio.h ]; then echo "have headers"; else echo "miss headers"; fi
-if (exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null; then echo "net open"; else echo "net closed"; fi`
+if (exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null; then echo "net open"; else echo "net closed"; fi
+if [ $$ -lt 100 ]; then echo "pidns own"; else echo "pidns shared"; fi
+if env | grep -q '^CURSOR_API_KEY='; then echo "keyenv present"; else echo "keyenv absent"; fi`
 
 // agentShellCheck runs agentShellProbe in the agent's shell sandbox as a Cursor agent's shell runs (no key needed):
 // make, rg and the C headers must be there and the network closed; ui8px must run on the shell's node; cargo, the Tailwind CLI and go are reported (they
@@ -220,7 +222,7 @@ func agentShellCheck(p paths) check {
 // agentShellResult reads agentShellProbe's lines.
 func agentShellResult(out string) check {
 	var have, miss []string
-	netOpen := false
+	netOpen, pidShared, keyEnv := false, false, false
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 2 {
@@ -233,12 +235,20 @@ func agentShellResult(out string) check {
 			miss = append(miss, f[1])
 		case "net":
 			netOpen = f[1] == "open"
+		case "pidns":
+			pidShared = f[1] == "shared"
+		case "keyenv":
+			keyEnv = f[1] == "present"
 		}
 	}
-	detail := "no network; " + strings.Join(have, ", ")
+	detail := "no network, own PID namespace; " + strings.Join(have, ", ")
 	switch {
 	case netOpen:
 		return bad("agent shell", "the agent's shell reaches the network")
+	case keyEnv:
+		return bad("agent shell", "the agent's shell has CURSOR_API_KEY in its environment")
+	case pidShared:
+		return bad("agent shell", "the agent's shell sees the server's processes (no PID namespace: is bwrap installed and root-owned?)")
 	case len(miss) > 0:
 		hint := "`sudo vibechat-server ensure-rust` installs make and ripgrep"
 		for _, m := range miss {

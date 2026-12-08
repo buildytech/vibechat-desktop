@@ -14,7 +14,7 @@ import (
 // A bridge that dies before its ready line: the error names the exit code and the last output lines, without the key.
 func TestStartExplainsAnEarlyExit(t *testing.T) {
 	dir := t.TempDir()
-	script := "#!/bin/sh\necho \"stdout: starting with $CURSOR_API_KEY\"\necho 'Error: Cannot find module @cursor/sdk-win32-x64' >&2\nexit 3\n"
+	script := "#!/bin/sh\necho \"stdout: starting with sk-secret-123, env key: ${CURSOR_API_KEY:-none}\"\necho 'Error: Cannot find module @cursor/sdk-win32-x64' >&2\nexit 3\n"
 	if err := os.WriteFile(filepath.Join(dir, "bridge.sh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestStartExplainsAnEarlyExit(t *testing.T) {
 		t.Fatal("no error")
 	}
 	msg := err.Error()
-	for _, want := range []string{"exited before it was ready", "exit code 3", "Cannot find module", "stdout: starting with [redacted]"} {
+	for _, want := range []string{"exited before it was ready", "exit code 3", "Cannot find module", "stdout: starting with [redacted], env key: none"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error lacks %q: %s", want, msg)
 		}

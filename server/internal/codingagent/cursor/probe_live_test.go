@@ -28,7 +28,11 @@ func TestProbeShellLive(t *testing.T) {
 	ws := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	script := `command -v rg >/dev/null && echo has-rg
+	script := `[ $$ -lt 100 ] && echo own-pid-namespace
+[ -r /proc/1/cmdline ] && [ "$(ls /proc | grep -c '^[0-9]')" -lt 20 ] && echo own-proc
+env | grep -q '^CURSOR_API_KEY=' || echo no-key-env
+git --version >/dev/null 2>&1 && echo has-git
+command -v rg >/dev/null && echo has-rg
 [ -r /usr/include/stdio.h ] && echo has-headers
 touch "$CARGO_TARGET_DIR/probe" && echo target-writable
 touch "$HOME/probe" 2>/dev/null || echo home-closed
@@ -43,10 +47,15 @@ printf '<div class="p-3 flex"></div>\n' > lint/b.html && ! $UI8PX lint lint >/de
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, want := range []string{"has-rg", "has-headers", "target-writable", "home-closed", "cache-closed", "ws-writable", "net-closed", "ui8px-readable", "ui8px-readonly", "ui8px-clean-passes", "ui8px-p3-fails"} {
+	for _, want := range []string{"own-pid-namespace", "own-proc", "no-key-env", "has-git", "has-rg", "has-headers", "target-writable", "home-closed", "ws-writable", "net-closed", "ui8px-readable", "ui8px-readonly", "ui8px-clean-passes", "ui8px-p3-fails"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("the agent's shell: no %s in\n%s", want, out)
 		}
+	}
+	// The cache folder itself stays closed: the bubblewrap backend may give the shell a private /tmp in which the touch
+	// succeeds, but nothing reaches the host's folder.
+	if _, err := os.Stat(filepath.Join(rust, "probe")); err == nil {
+		t.Error("the agent's shell wrote into the Rust cache folder")
 	}
 	if _, err := os.Stat(filepath.Join(rust, "agent-target", "probe")); err != nil {
 		t.Errorf("the write did not reach the agents' target folder: %v", err)
