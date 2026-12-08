@@ -296,6 +296,9 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	}
 	if sfx := gw.PublicSuffix(); sfx != "" {
 		log.Printf("preview gateway: public https://<id>.%s/ (TLS ask %s)", sfx, preview.AskPath)
+		if h := preview.SameSiteAsStudio(sfx, splitHosts(*allowedHosts)); h != "" {
+			log.Printf("preview gateway: %s is on the same site as the Studio (%s): previews are same-site with it; a separate registrable domain is stronger (docs/operations/preview-domain.md)", sfx, h)
+		}
 	}
 	cont, err := loadContour(p)
 	if err != nil {
