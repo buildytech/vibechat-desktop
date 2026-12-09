@@ -17,7 +17,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,9 +40,12 @@ const (
 
 // Options configure a Manager.
 type Options struct {
-	// DataDir holds remote.json (the saved server, no secrets).
+	// DataDir holds remote.json or servers.json (the saved servers, no secrets) and desktop.json (the mode).
 	DataDir string
-	Creds   Creds
+	// MultiServerDefault is the mode when desktop.json does not say (ADR 0023): the app passes true; false keeps
+	// single-server mode exactly as before 0.2.44.
+	MultiServerDefault bool
+	Creds              Creds
 	// AppVersion and AppProtocol are the app's (appid.Version, host-seam.json protocol); MinServerProtocol is the
 	// oldest server protocol this app speaks.
 	AppVersion        string
@@ -81,6 +83,9 @@ type TargetView struct {
 	User               string `json:"user"`
 	HostKeyFingerprint string `json:"hostKeyFingerprint"`
 	TokenSaved         bool   `json:"tokenSaved"`
+	// ID and Label: multi-server mode (ADR 0023).
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 // ServerView is DesktopConnection.server.
@@ -109,17 +114,23 @@ type ConnectInput struct {
 	Address string `json:"address"`
 	User    string `json:"user"`
 	Token   string `json:"token,omitempty"`
+	// ID names a saved server (multi-server mode; address and user must be its own), Label a new one's name.
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 // Manager owns the connection state. Connect and Disconnect are serialised.
 type Manager struct {
-	o    Options
-	file string
-	op   sync.Mutex // one Connect / Disconnect at a time
+	o  Options
+	op sync.Mutex // one Connect / Disconnect at a time
 
-	mu       sync.Mutex
-	target   *Target
-	sess     *session
+	mu     sync.Mutex
+	store  TargetStore // the saved servers (store.go); replaced only under op by SetMultiServer
+	target *Target     // the selected server (a copy of the store's)
+	sess   *session
+	// sessID is the id of the server the live session belongs to ("" in single-server mode): its token, and only
+	// its token, is read for that session.
+	sessID   string
 	origin   string // http://127.0.0.1:L while remote
 	server   *ServerView
 	outdated bool
@@ -136,6 +147,8 @@ type Manager struct {
 
 	lastUpdate    Update
 	updateResumed string // server version already signed in after an official install
+
+	dialHook func() // tests: runs right before the SSH dial of a connect
 }
 
 // New loads the saved server.
@@ -146,13 +159,35 @@ func New(o Options) (*Manager, error) {
 	if o.Navigate == nil {
 		o.Navigate = func(string) {}
 	}
-	m := &Manager{o: o, file: filepath.Join(o.DataDir, "remote.json")}
-	t, err := loadTarget(m.file)
+	st, err := openStore(o.DataDir, o.Creds, loadMode(o.DataDir, o.MultiServerDefault), o.Log)
 	if err != nil {
 		return nil, err
 	}
-	m.target = t
+	m := &Manager{o: o, store: st}
+	m.target = st.Active()
 	return m, nil
+}
+
+// tokenFor is the keychain item of the host token of the server with id (single-server mode: CredHostToken).
+func (m *Manager) tokenFor(id string) string {
+	m.mu.Lock()
+	st := m.store
+	m.mu.Unlock()
+	return st.TokenName(id)
+}
+
+// sessionToken reads the host token of the server the live session belongs to.
+func (m *Manager) sessionToken() (string, error) {
+	m.mu.Lock()
+	st, id := m.store, m.sessID
+	m.mu.Unlock()
+	return m.o.Creds.Get(st.TokenName(id))
+}
+
+func (m *Manager) multi() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.store.Multi()
 }
 
 // DesktopPath is the seam path of the connection routes.
@@ -168,8 +203,8 @@ func (m *Manager) Connection() Connection {
 		c.Mode = "remote"
 	}
 	if t := m.target; t != nil {
-		_, err := m.o.Creds.Get(CredHostToken)
-		c.Target = &TargetView{Address: t.Address, User: t.User, HostKeyFingerprint: fingerprint(t.HostKey), TokenSaved: err == nil}
+		_, err := m.o.Creds.Get(m.store.TokenName(t.ID))
+		c.Target = &TargetView{Address: t.Address, User: t.User, HostKeyFingerprint: fingerprint(t.HostKey), TokenSaved: err == nil, ID: t.ID, Label: t.Label}
 	}
 	return c
 }
@@ -237,11 +272,16 @@ func (m *Manager) Resume(ctx context.Context) {
 		m.mu.Unlock()
 		return
 	}
-	m.connect(ctx, ConnectInput{Address: t.Address, User: t.User}, true)
+	m.connect(ctx, ConnectInput{Address: t.Address, User: t.User, ID: t.ID}, true)
 }
 
 func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	addr, user, token := strings.TrimSpace(in.Address), strings.TrimSpace(in.User), strings.TrimSpace(in.Token)
+	id, label := strings.TrimSpace(in.ID), strings.TrimSpace(in.Label)
+	multi := m.multi()
+	if multi && id != "" && token == "" && m.reopen(ctx, id) {
+		return // the live session's own server: a fresh ticket, no reconnect
+	}
 	m.mu.Lock()
 	old := m.target
 	m.server, m.outdated, m.problem = nil, false, nil
@@ -259,22 +299,42 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	if err == nil && len(token) > 256 {
 		err = errors.New("the host token is too long")
 	}
+	if err == nil && label != "" {
+		err = checkLabel(label)
+	}
+	if err == nil && (id != "" || label != "") && !multi {
+		err = errors.New("multi-server mode is off: one saved server")
+	}
+	// saved is the stored entry of this server: the one named by id, or the one with this address and user.
+	var saved *Target
+	if err == nil && multi {
+		saved, err = m.savedFor(id, addr, user)
+	}
 	if err != nil {
 		m.setProblem(ProblemBadInput, err.Error())
 		return
 	}
 	next := &Target{Address: addr, User: user}
 	same := old != nil && old.Address == addr && old.User == user
-	if same {
+	if multi {
+		if saved != nil {
+			next.ID, next.Label, next.HostKey, next.ProxyPort = saved.ID, saved.Label, saved.HostKey, saved.ProxyPort
+		} else {
+			next.ID, next.Label = newServerID(), label
+		}
+		if label != "" {
+			next.Label = label
+		}
+	} else if same {
 		next.HostKey, next.ProxyPort = old.HostKey, old.ProxyPort
 	}
 	if token == "" {
-		saved, err := m.o.Creds.Get(CredHostToken)
-		if err != nil || old == nil || old.Address != addr {
+		saved2, err := m.o.Creds.Get(m.tokenFor(next.ID))
+		if err != nil || (!multi && (old == nil || old.Address != addr)) || (multi && saved == nil) {
 			m.setProblem(ProblemBadInput, "paste the host token (sudo -u vibechat vibechat-server token new on the server)")
 			return
 		}
-		token = strings.TrimSpace(saved)
+		token = strings.TrimSpace(saved2)
 	}
 	signer, err := ensureSigner(m.o.Creds)
 	if err != nil {
@@ -285,9 +345,24 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	if err != nil {
 		next.HostKey, pin = "", nil
 	}
-	m.stop(false) // leaving the current server, if any
+	m.stop("") // leaving the current server, if any: SSH, forwarded and preview ports, proxy
 	m.settle()
+	if multi {
+		if old != nil && old.ID != next.ID && old.Active {
+			cp := *old // switching: the server left is no longer the one resumed at start
+			cp.Active = false
+			if err := m.storeSave(&cp); err != nil {
+				m.o.Log("remote: " + err.Error())
+			}
+		}
+		if next.ProxyPort == 0 {
+			next.ProxyPort = m.freshPort(next.ID)
+		}
+	}
 
+	if m.dialHook != nil {
+		m.dialHook()
+	}
 	var seen ssh.PublicKey
 	client, err := dialSSH(ctx, hostport, user, signer, pin, &seen)
 	if err != nil {
@@ -299,7 +374,7 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 		default:
 			m.setProblem(ProblemUnreachable, err.Error())
 		}
-		m.keepTarget(old, next)
+		m.keepTarget(old, next, saved)
 		return
 	}
 	if pin == nil {
@@ -323,12 +398,12 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	m.server, m.outdated = sv, versionLess(hello.ServerVersion, m.o.AppVersion)
 	m.mu.Unlock()
 	if hello.MinClientProtocol > m.o.AppProtocol {
-		m.saveToken(in.Token)
+		m.saveToken(next.ID, in.Token)
 		fail(ProblemAppOld, fmt.Sprintf("the server %s needs app protocol %d, this app speaks %d", hello.ServerVersion, hello.MinClientProtocol, m.o.AppProtocol), true)
 		return
 	}
 	if hello.Protocol < m.o.MinServerProtocol {
-		m.saveToken(in.Token)
+		m.saveToken(next.ID, in.Token)
 		fail(ProblemServerOld, fmt.Sprintf("the server %s speaks protocol %d, this app needs %d", hello.ServerVersion, hello.Protocol, m.o.MinServerProtocol), true)
 		return
 	}
@@ -352,11 +427,11 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 		fail(ProblemPortBusy, err.Error(), false)
 		return
 	}
-	m.saveToken(in.Token)
+	m.saveToken(next.ID, in.Token)
 	next.Active, next.ProxyPort = true, port
 	m.saveTarget(next)
 	m.mu.Lock()
-	m.sess, m.origin, m.problem = s, origin, nil
+	m.sess, m.sessID, m.origin, m.problem = s, next.ID, origin, nil
 	m.mu.Unlock()
 	m.o.Log(fmt.Sprintf("remote: connected to %s (vibechat-server %s, protocol %d) at %s", addr, hello.ServerVersion, hello.Protocol, origin))
 	u := origin + m.o.SessionPath + "?" + url.Values{m.o.TicketParam: {ticket}}.Encode()
@@ -376,7 +451,7 @@ func (m *Manager) Open(ctx context.Context, route string) {
 		return
 	}
 	route = auth.SafeNext(route)
-	token, err := m.o.Creds.Get(CredHostToken)
+	token, err := m.sessionToken()
 	if err == nil {
 		var ticket string
 		if ticket, err = s.ticket(ctx, m.o.Prefix, strings.TrimSpace(token)); err == nil {
@@ -390,50 +465,98 @@ func (m *Manager) Open(ctx context.Context, route string) {
 }
 
 // keepTarget saves next after a failed SSH step when it is a new server (so its address shows) and keeps the old
-// one's pin and active flag otherwise.
-func (m *Manager) keepTarget(old, next *Target) {
-	if old != nil && old.Address == next.Address && old.User == next.User {
+// one's pin and active flag otherwise. Multi-server mode: a saved server stays as stored and becomes the selected
+// one (the start screen shows its problem).
+func (m *Manager) keepTarget(old, next, saved *Target) {
+	if saved != nil {
+		m.selectTarget(saved)
+		return
+	}
+	if old != nil && old.Address == next.Address && old.User == next.User && old.ID == next.ID {
 		return
 	}
 	next.Active = false
 	m.saveTarget(next)
 }
 
+// saveTarget stores t and makes it the selected server.
 func (m *Manager) saveTarget(t *Target) {
-	if err := saveTarget(m.file, t); err != nil {
+	if err := m.storeSave(t); err != nil {
 		m.o.Log("remote: " + err.Error())
 	}
+	m.selectTarget(t)
+}
+
+func (m *Manager) storeSave(t *Target) error {
 	m.mu.Lock()
+	st := m.store
+	m.mu.Unlock()
+	return st.Save(t)
+}
+
+// selectTarget makes a copy of t the selected server (multi: servers.json's current).
+func (m *Manager) selectTarget(t *Target) {
+	m.mu.Lock()
+	st := m.store
 	cp := *t
 	m.target = &cp
 	m.mu.Unlock()
+	if err := st.SetActive(t.ID); err != nil {
+		m.o.Log("remote: " + err.Error())
+	}
 }
 
-func (m *Manager) saveToken(tok string) {
+// saveToken keeps tok as the host token of the server with id (its own keychain item).
+func (m *Manager) saveToken(id, tok string) {
 	tok = strings.TrimSpace(tok)
 	if tok == "" {
 		return
 	}
-	if err := m.o.Creds.Set(CredHostToken, tok); err != nil {
+	if err := m.o.Creds.Set(m.tokenFor(id), tok); err != nil {
 		m.o.Log("remote: host token not saved in the system keychain: " + err.Error())
 	}
 }
 
 // Disconnect goes back to the start screen (the server stays saved, not active); forget also drops the server, its
 // pin and the host token (the app's SSH key stays).
-func (m *Manager) Disconnect(forget bool) Connection {
+func (m *Manager) Disconnect(forget bool) Connection { return m.DisconnectServer("", forget) }
+
+// DisconnectServer is Disconnect for the server with id (multi-server mode). Another server than the selected one is
+// only forgotten (its entry and its token): the live connection is not touched. "" is the selected server.
+func (m *Manager) DisconnectServer(id string, forget bool) Connection {
 	m.op.Lock()
 	defer m.op.Unlock()
-	m.stop(true)
+	m.mu.Lock()
+	st, cur := m.store, m.target
+	m.mu.Unlock()
+	if id != "" && st.Multi() && (cur == nil || cur.ID != id) {
+		if forget && st.Get(id) != nil {
+			if err := st.Remove(id); err != nil {
+				m.o.Log("remote: " + err.Error())
+			}
+			if err := m.o.Creds.Delete(st.TokenName(id)); err != nil {
+				m.o.Log("remote: " + err.Error())
+			}
+		}
+		return m.Connection()
+	}
+	m.stop("/")
 	m.mu.Lock()
 	t := m.target
 	m.server, m.outdated, m.problem = nil, false, nil
 	m.mu.Unlock()
 	if forget {
-		if err := removeTarget(m.file); err != nil {
+		if st.Multi() && t == nil {
+			return m.Connection()
+		}
+		var tid string
+		if t != nil {
+			tid = t.ID
+		}
+		if err := st.Remove(tid); err != nil {
 			m.o.Log("remote: " + err.Error())
 		}
-		if err := m.o.Creds.Delete(CredHostToken); err != nil {
+		if err := m.o.Creds.Delete(st.TokenName(tid)); err != nil {
 			m.o.Log("remote: " + err.Error())
 		}
 		m.mu.Lock()
@@ -447,22 +570,22 @@ func (m *Manager) Disconnect(forget bool) Connection {
 	return m.Connection()
 }
 
-// stop ends the live session; with navigate the window goes back to the start screen first (the request that
+// stop ends the live session; with a navigate URL the window goes there first (the start screen; the request that
 // asked may be in flight through the proxy, so the proxy closes a moment later).
-func (m *Manager) stop(navigate bool) {
+func (m *Manager) stop(navigate string) {
 	m.mu.Lock()
 	s := m.sess
-	m.sess, m.origin = nil, ""
+	m.sess, m.sessID, m.origin = nil, "", ""
 	m.mu.Unlock()
 	if s == nil {
 		return
 	}
-	if navigate {
+	if navigate != "" {
 		done := make(chan struct{})
 		m.mu.Lock()
 		m.closing = done
 		m.mu.Unlock()
-		go m.o.Navigate("/")
+		go m.o.Navigate(navigate)
 		go func() {
 			defer close(done)
 			time.Sleep(1500 * time.Millisecond)
@@ -488,13 +611,21 @@ func (m *Manager) settle() {
 }
 
 // Close ends the connection (app exit); the saved server stays active.
-func (m *Manager) Close() { m.stop(false) }
+func (m *Manager) Close() { m.stop("") }
 
 // Middleware answers the connection routes in the app's own origin and passes everything else on.
 func (m *Manager) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == m.DesktopPath() {
-			m.serveDesktop(w, r)
+			m.serveDesktop(w, r, true)
+			return
+		}
+		if r.URL.Path == m.CapabilitiesPath() {
+			m.serveCapabilities(w, r, true)
+			return
+		}
+		if m.isServersPath(r.URL.Path) {
+			m.serveServers(w, r)
 			return
 		}
 		if r.URL.Path == m.ProvisionPath() {
@@ -516,7 +647,12 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 // serveLocal is the proxy's local part: the connection, archive, report and admin key routes for a window signed in to
 // the server (its session cookie, checked by the server), from the proxy's own origin.
 func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) {
+	if m.isServersPath(r.URL.Path) {
+		// The saved servers are managed only from the app's start screen and menu, never from a server's Studio.
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add, switch or forget servers from the app's start screen (File → Switch server)"})
+		return true
+	}
+	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.CapabilitiesPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) {
 		return false
 	}
 	m.mu.Lock()
@@ -546,8 +682,11 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 	case m.isUpdatePath(r.URL.Path):
 		m.serveUpdate(w, r)
 		return true
+	case r.URL.Path == m.CapabilitiesPath():
+		m.serveCapabilities(w, r, false)
+		return true
 	}
-	m.serveDesktop(w, r)
+	m.serveDesktop(w, r, false)
 	return true
 }
 
@@ -568,7 +707,9 @@ func (m *Manager) signedIn(r *http.Request, s *session) bool {
 	return res.StatusCode == http.StatusOK
 }
 
-func (m *Manager) serveDesktop(w http.ResponseWriter, r *http.Request) {
+// serveDesktop answers /desktop/connection; local is the app's own origin (Middleware), else the proxy in front of a
+// server's Studio, which may not name another server (ADR 0023).
+func (m *Manager) serveDesktop(w http.ResponseWriter, r *http.Request, local bool) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, m.Connection())
@@ -578,12 +719,22 @@ func (m *Manager) serveDesktop(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
 			return
 		}
+		named := strings.TrimSpace(in.ID) != "" || strings.TrimSpace(in.Label) != ""
+		if (!local && !m.proxyConnectAllowed(in)) || (local && named && !localOrigin(r)) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "add or switch servers from the app's start screen (File → Switch server)"})
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 45*time.Second)
 		defer cancel()
 		writeJSON(w, http.StatusOK, m.Connect(ctx, in))
 	case http.MethodDelete:
 		forget, _ := strconv.ParseBool(r.URL.Query().Get("forget"))
-		writeJSON(w, http.StatusOK, m.Disconnect(forget))
+		id := r.URL.Query().Get("id")
+		if (!local && !m.proxyDisconnectAllowed(id)) || (local && id != "" && !localOrigin(r)) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forget other servers from the app's start screen"})
+			return
+		}
+		writeJSON(w, http.StatusOK, m.DisconnectServer(id, forget))
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}

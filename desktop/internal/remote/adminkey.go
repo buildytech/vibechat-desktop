@@ -129,7 +129,7 @@ func (m *Manager) CreateAdminKey(ctx context.Context) (AdminKey, int, error) {
 	if meta.CheckedAt > 0 {
 		return m.adminView(meta), http.StatusOK, nil
 	}
-	token, err := m.o.Creds.Get(CredHostToken)
+	token, err := m.sessionToken()
 	if err != nil {
 		return AdminKey{}, http.StatusConflict, errors.New("the host token is not in the system keychain: connect with it again")
 	}

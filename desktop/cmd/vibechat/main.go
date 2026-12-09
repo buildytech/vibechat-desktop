@@ -81,7 +81,7 @@ func main() {
 		defer cancel()
 		conn.Open(ctx, route)
 	}
-	if menu := appMenu(func() *application.WebviewWindow { return mainWindow }, openRoute); menu != nil {
+	if menu := appMenu(func() *application.WebviewWindow { return mainWindow }, openRoute, conn.ShowServers); menu != nil {
 		app.Menu.Set(menu)
 	}
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{

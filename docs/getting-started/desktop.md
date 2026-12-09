@@ -30,16 +30,18 @@ Without a saved server, the window shows the start screen with two choices:
 
 With a saved server, the app reconnects at start ("Connecting…") and opens the server's Studio directly. If that fails,
 the start screen says why. **Disconnect** (Settings → Server) goes back to the start screen. **Forget server** also
-drops the pinned host key and the token.
+drops the pinned host key and the token. File → **Add server…** and **Switch server…** keep several servers and
+switch between them, one connected at a time ([several servers](../operations/servers.md)).
 
 ## What the app keeps on the PC
 
 | What | Where |
 | --- | --- |
 | The app's SSH key (ed25519) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service), item `vibechat-desktop` / `SSH_KEY` |
-| The host token | OS keychain, `SERVER_HOST_TOKEN` |
+| The host tokens | OS keychain, `host-token:<id>` per server (`SERVER_HOST_TOKEN` with multi-server mode off) |
 | The admin key vault identity | OS keychain, `ADMIN_VAULT_IDENTITY`; the vault itself is `<data>/admin-keys/<server>.age` (0600) |
-| Address, user, pinned host key, local port | `<data>/remote.json` (0600) |
+| Address, user, pinned host key, local port, name | `<data>/servers.json` (0600; `<data>/remote.json` with multi-server mode off) |
+| Multi-server mode on or off | `<data>/desktop.json` |
 | Log | `<data>/logs/vibechat.log` |
 
 `<data>` is `%APPDATA%\tw.buildy.vibechat` on Windows, `~/Library/Application Support/tw.buildy.vibechat` on macOS and

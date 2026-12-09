@@ -26,6 +26,7 @@ Each record keeps the decision as it was taken; later changes are added as dated
 | [0020](0020-custom-domains.md) | Custom domains and published sites | accepted |
 | [0021](0021-git-accounts.md) | Git accounts and repository binding (push, pull, deploy from branch) | accepted |
 | [0022](0022-site-variables.md) | Site variables: `[[NAME]]` macros, `macros.json`, apply and the publish gate | accepted |
+| [0023](0023-multi-server.md) | Several saved servers in the desktop app, one connection at a time | accepted |
 
 The Studio has its own records in [buildytech/studio](https://github.com/buildytech/studio/tree/main/docs/adr), and the
 templates in [buildytech/templates](https://github.com/buildytech/templates).

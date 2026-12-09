@@ -30,7 +30,13 @@ const testToken = "test-host-token-0123456789abcdef"
 // fakeServer is vibechat-server's HTTP surface with its real auth (auth.TokenAuth + auth.Middleware): public hello,
 // Bearer → ticket → session cookie, the Studio page and an authenticated seam route.
 func fakeServer(t *testing.T, minClient, previewPort int, legacy303 bool) *httptest.Server {
+	return fakeServerWithToken(t, testToken, minClient, previewPort, legacy303)
+}
+
+// fakeServerWithToken is fakeServer accepting the host token tok (several servers in one test).
+func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, legacy303 bool) *httptest.Server {
 	t.Helper()
+	testToken := tok
 	ta := auth.NewTokenAuth(testToken)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /runtime/v1/host/hello", func(w http.ResponseWriter, _ *http.Request) {

@@ -41,14 +41,16 @@ func seamNotFound(prefix string, next http.Handler) http.Handler {
 	})
 }
 
-// newRemote is the connection to the owner's vibechat-server (SSH key and host token in the OS keychain, the saved
-// server in <data>/remote.json). The app speaks the pinned seam's protocol and accepts servers down to its
+// newRemote is the connection to the owner's vibechat-server (SSH key and host tokens in the OS keychain, the saved
+// servers in <data>/servers.json, or <data>/remote.json with multi-server mode off). The app speaks the pinned seam's protocol and accepts servers down to its
 // minClientProtocol (one compatibility window for both sides).
 func newRemote(seam protocol.Seam, data string, navigate func(string), saveAs func(string) (string, error), confirm func(title, message, ok string) (bool, error)) *remote.Manager {
 	m, err := remote.New(remote.Options{
 		DataDir: data, Creds: remote.Keyring{}, AppVersion: appid.Version,
 		AppProtocol: seam.Protocol, MinServerProtocol: seam.MinClientProtocol,
-		Prefix: seam.Prefix, SessionPath: seam.Auth.SessionPath, TicketParam: seam.Auth.TicketParam,
+		// Multi-server mode is on unless the owner turned it off on the start screen (ADR 0023).
+		MultiServerDefault: true,
+		Prefix:             seam.Prefix, SessionPath: seam.Auth.SessionPath, TicketParam: seam.Auth.TicketParam,
 		Navigate: navigate, SaveAs: saveAs, Confirm: confirm, Log: func(s string) { log.Print(s) }, PreviewPortPerProject: previewPortPerProject(),
 	})
 	if err != nil {

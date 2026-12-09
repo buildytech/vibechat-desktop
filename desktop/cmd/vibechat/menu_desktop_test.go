@@ -37,7 +37,7 @@ func TestMenuLeavesEditingKeysToThePage(t *testing.T) {
 	}
 	for _, goos := range []string{"windows", "linux"} {
 		got := map[string]string{}
-		accelerators(buildMenu(goos, "Settings…", nil), got)
+		accelerators(buildMenu(goos, menuLabels{Settings: "Settings…", AddServer: "Add server…", SwitchServer: "Switch server…"}, menuActions{}), got)
 		for _, key := range editing {
 			if label, taken := got[key]; taken {
 				t.Errorf("%s: %q is bound to the menu item %q", goos, key, label)
@@ -46,5 +46,33 @@ func TestMenuLeavesEditingKeysToThePage(t *testing.T) {
 		if got["ctrl+,"] != "Settings…" {
 			t.Errorf("%s: Settings accelerator missing: %v", goos, got)
 		}
+	}
+}
+
+// TestMenuHasServerItems: File (and the macOS app menu) has Switch server… and Add server… (ADR 0023), without
+// accelerators.
+func TestMenuHasServerItems(t *testing.T) {
+	if goruntime.GOOS == "darwin" {
+		t.Skip("macOS role menus need a running app; the Windows and Linux runners check this")
+	}
+	var found []string
+	var walk func(m *application.Menu)
+	walk = func(m *application.Menu) {
+		for i := 0; m.ItemAt(i) != nil; i++ {
+			item := m.ItemAt(i)
+			if item.Label() == "Add server…" || item.Label() == "Switch server…" {
+				found = append(found, item.Label())
+				if item.GetAccelerator() != "" {
+					t.Errorf("%s has an accelerator", item.Label())
+				}
+			}
+			if sub := item.GetSubmenu(); sub != nil {
+				walk(sub)
+			}
+		}
+	}
+	walk(buildMenu("linux", menuLabels{Settings: "Settings…", AddServer: "Add server…", SwitchServer: "Switch server…"}, menuActions{}))
+	if strings.Join(found, ",") != "Switch server…,Add server…" {
+		t.Fatalf("server items %v", found)
 	}
 }

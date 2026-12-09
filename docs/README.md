@@ -35,6 +35,7 @@
 - [Custom domains](operations/custom-domains.md)
 - [Git accounts and repositories](operations/git.md)
 - [Site variables (`[[NAME]]` macros)](operations/site-variables.md)
+- [Several servers in the desktop app](operations/servers.md)
 
 ## Design and history
 

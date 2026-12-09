@@ -1,3 +1,5 @@
 {
-  "menu.settings": "Settings…"
+  "menu.settings": "Settings…",
+  "menu.addServer": "Add server…",
+  "menu.switchServer": "Switch server…"
 }

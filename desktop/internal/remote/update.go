@@ -90,7 +90,7 @@ func (m *Manager) tokenAndSession() (*session, string, error) {
 	if s == nil {
 		return nil, "", errors.New("connect to the server first")
 	}
-	token, err := m.o.Creds.Get(CredHostToken)
+	token, err := m.sessionToken()
 	if err != nil {
 		return nil, "", errors.New("the host token is not in the system keychain: connect with it again")
 	}

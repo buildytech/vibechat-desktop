@@ -294,10 +294,10 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 			return out, nil
 		}),
 	}
-	// The pin: a saved server at this address keeps its key (strict); a new one is trusted on first use.
-	m.mu.Lock()
-	old := m.target
-	m.mu.Unlock()
+	// The pin: a saved server at this address keeps its key (strict); a new one is trusted on first use. Multi-server
+	// mode (ADR 0023): the saved server with this address and the tunnel user, or a new entry; its own token item.
+	old, id := m.provisionTarget(addr)
+	tokenItem := m.tokenFor(id)
 	var pin ssh.PublicKey
 	if old != nil && old.Address == addr {
 		pin, _ = parsePin(old.HostKey)
@@ -319,7 +319,7 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 		if _, err := s.hello(ctx, m.o.Prefix); err != nil {
 			return fmt.Errorf("hello through the tunnel: %v", err)
 		}
-		tok, err := m.o.Creds.Get(CredHostToken)
+		tok, err := m.o.Creds.Get(tokenItem)
 		if err != nil {
 			return fmt.Errorf("host token: %v", err)
 		}
@@ -375,9 +375,9 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 				pin = seen
 				logf("remote: setup: pinned the host key of " + addr + ": " + ssh.FingerprintSHA256(seen))
 			}
-			t := &Target{Address: addr, User: provision.TunnelUser, HostKey: marshalPin(pin)}
+			t := &Target{ID: id, Address: addr, User: provision.TunnelUser, HostKey: marshalPin(pin)}
 			if old != nil && old.Address == addr {
-				t.ProxyPort = old.ProxyPort
+				t.ProxyPort, t.Label = old.ProxyPort, old.Label
 			}
 			m.saveTarget(t)
 			m.mu.Lock()
@@ -386,14 +386,14 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 			return provision.SSHRunner{Client: c}, nil
 		},
 		TokenGet: func() string {
-			t, err := m.o.Creds.Get(CredHostToken)
+			t, err := m.o.Creds.Get(tokenItem)
 			if err != nil {
 				return ""
 			}
 			tok.Store([]byte(strings.TrimSpace(t)))
 			return t
 		},
-		TokenSet: func(t string) error { tok.Store([]byte(strings.TrimSpace(t))); return m.o.Creds.Set(CredHostToken, t) },
+		TokenSet: func(t string) error { tok.Store([]byte(strings.TrimSpace(t))); return m.o.Creds.Set(tokenItem, t) },
 		Verify:   tunnel,
 		Confirm:  confirm,
 		Progress: func(step, state, detail string) { m.setStep(step, state, scrub(detail)) },
@@ -429,6 +429,22 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 		return
 	}
 	end(nil)
+}
+
+// provisionTarget is the saved server the wizard sets up at addr and its id: single-server mode the saved server (id
+// ""), multi-server mode the entry with this address and the tunnel user, else a new id.
+func (m *Manager) provisionTarget(addr string) (*Target, string) {
+	m.mu.Lock()
+	st, cur := m.store, m.target
+	m.mu.Unlock()
+	ms, ok := st.(*multiStore)
+	if !ok {
+		return cur, ""
+	}
+	if t := ms.find(addr, provision.TunnelUser); t != nil {
+		return t, t.ID
+	}
+	return nil, newServerID()
 }
 
 func (m *Manager) serveProvision(w http.ResponseWriter, r *http.Request) {

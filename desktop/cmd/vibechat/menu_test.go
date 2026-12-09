@@ -21,3 +21,19 @@ func TestSettingsLabel(t *testing.T) {
 		t.Fatal("the Settings item changed")
 	}
 }
+
+func TestServerMenuLabels(t *testing.T) {
+	l := labels(func(string) string { return "" })
+	if l.AddServer != "Add server…" || l.SwitchServer != "Switch server…" || l.Settings != "Settings…" {
+		t.Fatalf("en %+v", l)
+	}
+	ru := labels(func(k string) string {
+		if k == "LANG" {
+			return "ru_RU.UTF-8"
+		}
+		return ""
+	})
+	if ru.AddServer == l.AddServer || ru.SwitchServer == l.SwitchServer {
+		t.Fatalf("ru %+v", ru)
+	}
+}

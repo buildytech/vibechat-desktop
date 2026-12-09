@@ -56,3 +56,13 @@ func systemLocale(getenv func(string) string) string {
 func settingsLabel(getenv func(string) string) string {
 	return localeText(systemLocale(getenv), "menu.settings")
 }
+
+// menuLabels are the app's own menu items in the system language.
+type menuLabels struct {
+	Settings, AddServer, SwitchServer string
+}
+
+func labels(getenv func(string) string) menuLabels {
+	lang := systemLocale(getenv)
+	return menuLabels{Settings: localeText(lang, "menu.settings"), AddServer: localeText(lang, "menu.addServer"), SwitchServer: localeText(lang, "menu.switchServer")}
+}

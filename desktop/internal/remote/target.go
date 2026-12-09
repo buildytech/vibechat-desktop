@@ -14,13 +14,17 @@ import (
 	"github.com/buildytech/vibechat-desktop/internal/privfile"
 )
 
-// Target is the saved server (<data>/remote.json, 0600): no secrets, those are in the keychain.
+// Target is a saved server (<data>/remote.json or an entry of servers.json, 0600): no secrets, those are in the
+// keychain.
 type Target struct {
+	// ID and Label: multi-server mode only (ADR 0023); never written to remote.json.
+	ID      string `json:"id,omitempty"`
+	Label   string `json:"label,omitempty"`
 	Address string `json:"address"`
 	User    string `json:"user"`
 	// HostKey is the pinned SSH host key (authorized_keys format), "" until the first connect.
 	HostKey string `json:"hostKey,omitempty"`
-	// Active: the app connects at start (the user did not choose Disconnect).
+	// Active: the app connects at start (the user did not choose Disconnect). One server at most.
 	Active bool `json:"active"`
 	// ProxyPort is the window's local port, kept so the Studio's local storage (per origin) survives restarts.
 	ProxyPort int `json:"proxyPort,omitempty"`

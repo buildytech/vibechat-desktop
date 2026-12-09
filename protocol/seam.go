@@ -55,6 +55,12 @@ type Seam struct {
 	// app's /desktop/update answers.
 	HostUpdateStatus []string `json:"hostUpdateStatus"`
 	DesktopUpdate    []string `json:"desktopUpdate"`
+	// DesktopCapabilities / DesktopServers / DesktopServer / DesktopServerModeInput are the saved servers' answers and
+	// the multi-server toggle's input (ADR 0023, desktop/internal/remote/servers.go).
+	DesktopCapabilities    []string `json:"desktopCapabilities"`
+	DesktopServers         []string `json:"desktopServers"`
+	DesktopServer          []string `json:"desktopServer"`
+	DesktopServerModeInput []string `json:"desktopServerModeInput"`
 }
 
 // SeamAuth are the session constants of the remote host (HOST_SESSION_PATH and friends).
