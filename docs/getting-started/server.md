@@ -22,7 +22,7 @@ host. The setup wizard builds exactly that.
 
 On the start screen choose **Set up a new server** and enter the VPS address and the root password. The password lives
 only in memory for this run (zeroed afterwards), never in a file, the log or the webview. Over SSH (host key pinned on
-first use, strictly afterwards) the app runs eleven steps. Each one is check → apply → check, so a second run skips what
+first use, strictly afterwards) the app runs twelve steps. Each one is check → apply → check, so a second run skips what
 is done (`/var/lib/vibechat-provision/state.json`):
 
 1. **connect**: root over SSH with the password; pin the host key.
@@ -55,6 +55,14 @@ is done (`/var/lib/vibechat-provision/state.json`):
     `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`). The app signs in with its admin key and
     checks that the password is refused; only then is the rollback stopped. Without that confirmation password login
     comes back by itself after 5 minutes.
+12. **domain** (optional, [ADR 0028](../adr/0028-domain-https.md)): the start screen's **Domain and HTTPS** fields, a
+    preview suffix (wildcard DNS, for example `preview.example.net`), a sites target (`sites.example.net`) and an
+    optional Studio name. The step checks that the names already point at this server (otherwise it stops with the
+    records to add, nothing changed), installs Caddy on the host (on-demand TLS with the server's `ask`, the preview
+    wildcard, the custom-domain catch-all, HTTP to HTTPS; `caddy validate` before every reload), opens 80/443 in the
+    lockdown's firewall table in one nft transaction (SSH stays open), and sets `VIBECHAT_PREVIEW_PUBLIC_SUFFIX`,
+    `VIBECHAT_SITES_TARGET` and `VIBECHAT_TRUSTED_PROXIES` in a drop-in of the container's `vibechat-server`
+    (restarted only when the drop-in changed). Without names the step is skipped.
 
 Before step 1 the wizard makes a separate ed25519 **admin key** for root, one per server, kept in an age vault on the PC
 ([ADR 0006](../adr/0006-server-admin-key.md)). Settings → Server → Admin key can check or export it. After step 11 the
@@ -63,6 +71,10 @@ root password no longer works, by design.
 **Apply an edition later.** Settings → Server → **Edition** applies an `edition.json` to the saved server: root with the
 admin key, then only the edition, egress and verify steps (no reinstall; projects, sites, the token and the tunnel stay;
 the server restarts once). Use it to switch a server to Pi with GigaChat or Cloud.ru, or to enter new keys.
+**Domain and HTTPS later.** Settings → Server → **Domain and HTTPS** runs the domain step alone on the saved server
+(root with the admin key; projects, sites, the token and the tunnel stay). Run it again after changing a name or once
+DNS has caught up; a run with nothing to change changes nothing. Then Project settings → **Domain** appears in the
+Studio ([custom domains](../operations/custom-domains.md)).
 To change only the Pi providers, use Settings → Agents → Pi → **Providers** instead: add GigaChat, Cloud.ru or another
 provider with its key, Test, pick the models, Save, then Apply (the server restarts; nothing is reinstalled).
 

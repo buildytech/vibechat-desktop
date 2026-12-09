@@ -13,6 +13,7 @@ import (
 var Substeps = map[string][]string{
 	StepIncus:     {"apt-update", "install-packages", "admin-init"},
 	StepContainer: {"storage-pool", "bridge", "profile", "launch-image", "wait-dns"},
+	StepDomain:    {"dns", "caddy", "firewall", "server"},
 }
 
 // SubMarker starts a substep line on the apply script's stderr (never part of an error message).

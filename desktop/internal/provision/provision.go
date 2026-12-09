@@ -1,5 +1,5 @@
 // Package provision is the setup wizard of a user's server (level 1: the user enters the VPS address and the root
-// password once in the app). Over SSH as root it runs eleven idempotent steps on a Debian 13 host; every step checks,
+// password once in the app). Over SSH as root it runs twelve idempotent steps on a Debian 13 host; every step checks,
 // acts only when the check says so, then checks again, so a second run continues where the first one stopped:
 //
 //	connect    root + password, the host key pinned (trust on first use; strict on the next runs)
@@ -18,6 +18,8 @@
 //	verify     a new SSH connection with the app's key and the pinned host key: hello and a ticket; snapshot
 //	lockdown   sshd: no password login, root by key only (the app's admin key and the user's optional key); a systemd-run rollback timer is armed first and cancelled
 //	           only after the app confirms the key login works (Hooks.Confirm)
+//	domain     optional (ADR 0028): the owner's preview suffix and sites name (and a Studio name) checked in DNS,
+//	           Caddy on the host with on-demand TLS, 80/443 in the inbound filter, the server's unit drop-in; none: nothing to do
 //
 // The root password stays in the caller's memory (Hooks.Connect); this package never sees it.
 package provision
@@ -47,7 +49,7 @@ const (
 )
 
 // Steps is the order of the wizard.
-var Steps = []string{StepConnect, StepPreflight, StepIncus, StepContainer, StepServer, StepEdition, StepEgress, StepToken, StepTunnel, StepVerify, StepLockdown}
+var Steps = []string{StepConnect, StepPreflight, StepIncus, StepContainer, StepServer, StepEdition, StepEgress, StepToken, StepTunnel, StepVerify, StepLockdown, StepDomain}
 
 // EditionSteps are the steps of ApplyEdition on a server set up before: root by the admin key, no other step.
 var EditionSteps = []string{StepConnect, StepEdition, StepEgress, StepVerify}
@@ -129,6 +131,8 @@ type Config struct {
 	Edition      []byte
 	Keys         map[string]string
 	ForceEdition bool
+	// DomainSetup are the owner's names for Domain and HTTPS (optional; ADR 0028).
+	DomainSetup *DomainSetup
 }
 
 // Release assets of an app version (the server's protocol matches the app's).
@@ -165,6 +169,13 @@ func (c *Config) defaults() error {
 		if !domainRe.MatchString(d) {
 			return fmt.Errorf("%q is not a domain name", d)
 		}
+	}
+	if c.DomainSetup != nil {
+		d, err := NormalizeDomainSetup(*c.DomainSetup)
+		if err != nil {
+			return err
+		}
+		c.DomainSetup = &d
 	}
 	return checkEditionInput(c.Edition, c.Keys)
 }

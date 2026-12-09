@@ -154,7 +154,7 @@ func TestRunTwiceIsIdempotent(t *testing.T) {
 		t.Fatalf("first run applied %v, want %v", got, want)
 	}
 	for _, s := range Steps {
-		if want := map[bool]string{true: Skipped, false: Done}[s == StepEdition]; a.states[s] != want {
+		if want := map[bool]string{true: Skipped, false: Done}[s == StepEdition || s == StepDomain]; a.states[s] != want {
 			t.Errorf("first run: %s %s", s, a.states[s])
 		}
 	}

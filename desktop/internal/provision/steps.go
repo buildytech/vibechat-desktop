@@ -153,6 +153,7 @@ func (w *wizard) steps() []step {
 		{id: StepTunnel, check: w.checkOf(StepTunnel, tunnelCheck, w.tunnelVars()), apply: w.applyOf(StepTunnel, tunnelApply, w.tunnelVars())},
 		{id: StepVerify, check: w.verify},
 		{id: StepLockdown, check: w.checkOf(StepLockdown, lockdownCheck, w.lockdownVars()), apply: w.lockdown},
+		{id: StepDomain, check: w.domainStepCheck, apply: w.domainStepApply},
 	}
 }
 
@@ -727,6 +728,12 @@ wan="$({ ip -4 route show default; ip -6 route show default; } 2>/dev/null | awk
 [ -n "$wan" ] || { echo "no default route: cannot tell the internet-facing interface" >&2; exit 1; }
 ports="$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -un | paste -sd, -)"
 [ -n "$ports" ] || { echo "sshd -T shows no port" >&2; exit 1; }
+# The Domain step's web ports (ADR 0028), when it ran: one more accept line, nothing else changes.
+web=""
+webf="${VIBECHAT_FW_WEB:-/etc/vibechat/host-firewall.web}"
+if [ -s "$webf" ] && grep -qxE '[0-9]{1,5}(,[0-9]{1,5})*' "$webf"; then
+	web="$(printf '\n\t\ttcp dport { %s } accept' "$(sed 's/,/, /g' "$webf")")"
+fi
 cat > "$FW_FILE.new" <<VIBECHAT_NFT
 # VibeChat setup: inbound filter of this server (vibechat-host-firewall.service). SSH ($ports) only from the
 # internet; the container bridge, loopback and forwarding are not touched.
@@ -740,7 +747,7 @@ table inet $FW_TABLE {
 	chain wan {
 		ct state established,related accept
 		ct state invalid drop
-		tcp dport { $ports } accept
+		tcp dport { $ports } accept$web
 		meta l4proto { icmp, ipv6-icmp } accept
 		udp dport { 68, 546 } accept
 		drop

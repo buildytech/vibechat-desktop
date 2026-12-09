@@ -144,6 +144,8 @@ type Manager struct {
 	provRunning bool
 	edition     *EditionApply // Apply edition's current or last run (BUI-59)
 	edRunning   bool
+	domain      *DomainApply // Domain and HTTPS's current or last run (ADR 0028)
+	domRunning  bool
 	// provisionConfirm replaces the lockdown confirmation (tests: a missing confirmation).
 	provisionConfirm func(context.Context) error
 
@@ -646,6 +648,10 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 			m.serveEgress(w, r)
 			return
 		}
+		if r.URL.Path == m.DomainPath() {
+			m.serveDomain(w, r)
+			return
+		}
 		if m.isUpdatePath(r.URL.Path) || r.URL.Path == m.ReportPath() {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "connect to the server first"})
 			return
@@ -662,7 +668,7 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add, switch or forget servers from the app's start screen (File → Switch server)"})
 		return true
 	}
-	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.CapabilitiesPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) && !m.isEditionPath(r.URL.Path) && r.URL.Path != m.EgressPath() {
+	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.CapabilitiesPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) && !m.isEditionPath(r.URL.Path) && r.URL.Path != m.EgressPath() && r.URL.Path != m.DomainPath() {
 		return false
 	}
 	m.mu.Lock()
@@ -694,6 +700,9 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	case r.URL.Path == m.EgressPath():
 		m.serveEgress(w, r)
+		return true
+	case r.URL.Path == m.DomainPath():
+		m.serveDomain(w, r)
 		return true
 	case m.isUpdatePath(r.URL.Path):
 		m.serveUpdate(w, r)

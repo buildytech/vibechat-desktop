@@ -36,6 +36,9 @@ Limits:
 
 ## Setup
 
+A server set up by the desktop app gets steps 2 to 4 from Settings → Server → **Domain and HTTPS**
+([ADR 0028](../adr/0028-domain-https.md)): add the wildcard record, enter the suffix, run. By hand:
+
 1. Register a domain that is not a subdomain of the Studio's (for example `example-preview.net`). Give previews a
    sub-label of it (`*.preview.example-preview.net`, suffix `preview.example-preview.net`); the rest of the domain
    stays free for other things.

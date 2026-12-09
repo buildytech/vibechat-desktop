@@ -73,6 +73,11 @@ type Seam struct {
 	PiProviderSave       []string `json:"piProviderSave"`
 	PiProviderTestInput  []string `json:"piProviderTestInput"`
 	PiProviderTestResult []string `json:"piProviderTestResult"`
+	// DesktopDomainApply / DesktopDomainInput are Domain and HTTPS's progress and its input; DomainSteps its steps
+	// (ADR 0028, desktop/internal/remote/domain.go).
+	DesktopDomainApply []string `json:"desktopDomainApply"`
+	DesktopDomainInput []string `json:"desktopDomainInput"`
+	DomainSteps        []string `json:"domainSteps"`
 }
 
 // SeamAuth are the session constants of the remote host (HOST_SESSION_PATH and friends).

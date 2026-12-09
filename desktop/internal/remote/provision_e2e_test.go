@@ -103,8 +103,9 @@ func TestProvisionE2E(t *testing.T) {
 		t.Fatalf("run 1: %+v %v", p.Problem, states(p))
 	}
 	for id, st := range states(p) {
-		// No edition.json in this run: the edition step is skipped (ADR 0025).
-		if id != "lockdown" && st != "done" && (id != "edition" || st != "skipped") {
+		// No edition.json in this run: the edition step is skipped (ADR 0025); the domain step (ADR 0028) comes after
+		// the failed lockdown and never starts.
+		if id != "lockdown" && st != "done" && (id != "edition" || st != "skipped") && (id != "domain" || st != "pending") {
 			t.Errorf("run 1: %s %s", id, st)
 		}
 	}
@@ -133,6 +134,7 @@ func TestProvisionE2E(t *testing.T) {
 	want := map[string]string{
 		"connect": "done", "preflight": "done", "incus": "skipped", "container": "skipped", "server": "skipped", "edition": "skipped", "egress": "skipped",
 		"token": "skipped", "tunnel": "skipped", "verify": "done", "lockdown": "done",
+		"domain": "skipped", // no names in this run (ADR 0028)
 	}
 	for id, st := range states(p) {
 		if want[id] != st {

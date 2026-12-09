@@ -33,7 +33,7 @@ func (e *subEvents) hook(step, sub, state string) { e.got = append(e.got, step+"
 
 func TestSubstepsFollowTheScript(t *testing.T) {
 	for id, subs := range Substeps {
-		body := map[string]string{StepIncus: incusApply, StepContainer: containerApply}[id]
+		body := map[string]string{StepIncus: incusApply, StepContainer: containerApply, StepDomain: domainApply}[id]
 		var calls []string
 		for _, m := range subCallRe.FindAllStringSubmatch(body, -1) {
 			calls = append(calls, m[1])
@@ -56,6 +56,9 @@ func TestSubstepsFollowTheScript(t *testing.T) {
 			want = append(want, id+"/"+s+":running", id+"/"+s+":done")
 		}
 	}
+	for _, s := range Substeps[StepDomain] { // no names asked: the domain step has nothing to do
+		want = append(want, StepDomain+"/"+s+":skipped")
+	}
 	if strings.Join(ev.got, " ") != strings.Join(want, " ") {
 		t.Fatalf("substeps\n got %v\nwant %v", ev.got, want)
 	}
@@ -71,7 +74,7 @@ func TestSubstepsFollowTheScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = nil
-	for _, id := range []string{StepIncus, StepContainer} {
+	for _, id := range []string{StepIncus, StepContainer, StepDomain} {
 		for _, s := range Substeps[id] {
 			want = append(want, id+"/"+s+":skipped")
 		}

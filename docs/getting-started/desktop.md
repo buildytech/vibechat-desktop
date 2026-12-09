@@ -28,6 +28,9 @@ Without a saved server, the window shows the start screen with two choices:
 - **Set up a new server**: the [setup wizard](server.md#option-a-the-setup-wizard). You enter a fresh VPS's address
   and its root password once, and the app installs everything and connects. Optionally choose the configurator's
   `edition.json` there and enter its keys: the server then runs that edition (for example Pi with GigaChat).
+  Optional **Domain and HTTPS** names there (a preview suffix and a sites target) give the server its TLS edge for
+  public previews and custom domains ([ADR 0028](../adr/0028-domain-https.md)); Settings → Server → Domain and HTTPS
+  does the same later.
 
 With a saved server, the app reconnects at start ("Connecting…") and opens the server's Studio directly. If that fails,
 the start screen says why. **Disconnect** (Settings → Server) goes back to the start screen. **Forget server** also

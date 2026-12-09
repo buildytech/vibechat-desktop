@@ -33,6 +33,7 @@ type ProvisionInput struct {
 	RootPublicKey string            `json:"rootPublicKey,omitempty"`
 	Edition       string            `json:"edition,omitempty"`
 	Keys          map[string]string `json:"keys,omitempty"`
+	Domain        *DomainInput      `json:"domain,omitempty"`
 }
 
 // ProvisionStep is one entry of DesktopProvision.steps; times are Unix milliseconds of the app's clock.
@@ -151,9 +152,17 @@ func (m *Manager) StartProvision(in ProvisionInput) (Provision, bool) {
 	if err := checkEditionKeys(in.Edition, in.Keys); err != nil {
 		return bad("edition: " + err.Error())
 	}
+	var setup *provision.DomainSetup
+	if in.Domain != nil && (strings.TrimSpace(in.Domain.PreviewSuffix) != "" || strings.TrimSpace(in.Domain.SitesTarget) != "" || strings.TrimSpace(in.Domain.StudioHost) != "") {
+		d, err := domainSetup(*in.Domain, addr)
+		if err != nil {
+			return bad("domain: " + err.Error())
+		}
+		setup = &d
+	}
 	rootKey := strings.TrimSpace(in.RootPublicKey)
 	m.mu.Lock()
-	if m.provRunning {
+	if m.provRunning || m.edRunning || m.domRunning {
 		p := copyProvision(*m.prov)
 		m.mu.Unlock()
 		p.Now = time.Now().UnixMilli()
@@ -168,7 +177,7 @@ func (m *Manager) StartProvision(in ProvisionInput) (Provision, bool) {
 	for n, v := range in.Keys {
 		keys[n] = v
 	}
-	go m.runProvision(addr, hostport, pw, rootKey, []byte(strings.TrimSpace(in.Edition)), keys, o)
+	go m.runProvision(addr, hostport, pw, rootKey, []byte(strings.TrimSpace(in.Edition)), keys, setup, o)
 	return m.Provision(), true
 }
 
@@ -253,7 +262,7 @@ func (m *Manager) endProvision(problem *Problem) {
 	m.prov.State = "done"
 }
 
-func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string, edition []byte, keys map[string]string, o ProvisionOptions) {
+func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string, edition []byte, keys map[string]string, setup *provision.DomainSetup, o ProvisionOptions) {
 	defer func() {
 		for i := range pw {
 			pw[i] = 0
@@ -416,7 +425,7 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 	}
 	cfg := provision.Config{
 		Container: o.Container, AppKey: authorizedLine(signer.PublicKey()), RootKey: rootKey, AdminKey: admin.PublicKey,
-		DebURL: o.DebURL, SumsURL: o.SumsURL, RollbackAfter: o.RollbackAfter, Edition: edition, Keys: keys,
+		DebURL: o.DebURL, SumsURL: o.SumsURL, RollbackAfter: o.RollbackAfter, Edition: edition, Keys: keys, DomainSetup: setup,
 	}
 	if err := provision.Run(ctx, cfg, hooks); err != nil {
 		var pe *provision.Error

@@ -102,7 +102,7 @@ func (m *Manager) StartEditionApply(in EditionInput) (EditionApply, bool, error)
 	}
 	info, _ := provision.ParseEdition(raw)
 	m.mu.Lock()
-	if m.provRunning || m.edRunning {
+	if m.provRunning || m.edRunning || m.domRunning {
 		e := copyEdition(idleEdition())
 		if m.edition != nil {
 			e = copyEdition(*m.edition)

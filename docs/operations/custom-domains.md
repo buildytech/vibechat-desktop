@@ -4,7 +4,34 @@ A project's own domain serves its **published** site: the production build of a 
 Design: [ADR 0020](../adr/0020-custom-domains.md). The private edition at app.buildy.tw uses the sites target
 `sites.buildy.tw`.
 
-## Server setup (once)
+## Server setup with the desktop app (recommended)
+
+On a server set up by the desktop wizard, Settings → Server → **Domain and HTTPS** (or the same fields on the setup
+start screen) does all of the manual setup below ([ADR 0028](../adr/0028-domain-https.md)):
+
+1. Add the DNS records first, DNS only (no proxy), for the server's public IPv4, and no AAAA unless the server has IPv6:
+
+   ```
+   sites.example.net.       A    <server IPv4>
+   *.preview.example.net.   A    <server IPv4>
+   example.net.             CAA  0 issue "letsencrypt.org"   (optional)
+   ```
+
+2. Enter the preview suffix `preview.example.net` and the sites target `sites.example.net` (a Studio name only for the
+   private-browser edition; leave it empty for the desktop app) and run. The step stops with the missing records if
+   DNS has not caught up yet; run it again later.
+3. It writes `/etc/caddy/Caddyfile` on the host (the original is kept as `Caddyfile.vibechat-orig`, the previous one
+   as `Caddyfile.prev`), opens 80/443 (`/etc/vibechat/host-firewall.web` plus one accept line in the `vibechat_host`
+   table), and sets the names in `/etc/systemd/system/vibechat-server.service.d/50-vibechat-domain.conf` in the
+   container. Let's Encrypt is reached from the host, so the container's egress allowlist does not matter.
+4. It refuses, with nothing changed, a host where another program listens on 80/443, an nftables rule forwards them
+   elsewhere, or Caddy already has a configuration of its own.
+
+Then Project settings → **Domain** appears in the Studio. Once a suffix is set, previews opened through the desktop
+app's tunnel keep working, but their live reload (HMR) connects to the public name on port 443, which the tunnel does
+not carry: reload the preview to see a change.
+
+## Server setup by hand (once)
 
 1. **A sites target.** One DNS name whose A record is the server, DNS only (no proxy, no AAAA unless the server has
    IPv6), for example `sites.example.com A 203.0.113.10`. It serves nothing itself: it is what owners CNAME to.
