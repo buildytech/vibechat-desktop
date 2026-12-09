@@ -51,8 +51,7 @@ func egressEnv(t *testing.T) (dir string, run func() (string, error)) {
 	write(filepath.Join(bin, "getent"), stubGetent, 0o755)
 	w := &wizard{cfg: cfg()}
 	_ = w.cfg.defaults()
-	w.cfg.Domains = []string{"api2.cursor.sh", "registry.npmjs.org"}
-	files := w.egressFiles()
+	files := w.egressFilesFor([]string{"api2.cursor.sh", "registry.npmjs.org", "ngw.example.ru:9443"})
 	write(filepath.Join(etc, "egress.conf"), files["/etc/vibechat/egress.conf"], 0o644)
 	write(filepath.Join(etc, "egress.domains"), files["/etc/vibechat/egress.domains"], 0o644)
 	write(filepath.Join(dir, "egress"), egressScript, 0o755)
@@ -80,10 +79,15 @@ func TestEgressScript(t *testing.T) {
 	}
 	dns("api2.cursor.sh", "203.0.113.10\n203.0.113.11\n")
 	dns("registry.npmjs.org", "198.51.100.7\n")
+	dns("ngw.example.ru", "192.0.2.44\n")
 	if out, err := run(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	acl := read("acl.yaml")
+	// A name:port line: its addresses get that port only, in a rule of their own.
+	if !strings.Contains(acl, "destination: 192.0.2.44/32\n  destination_port: \"9443\"") || strings.Contains(acl, "192.0.2.44/32,") {
+		t.Errorf("port rule:\n%s", acl)
+	}
 	for _, want := range []string{
 		"destination: 198.51.100.7/32,203.0.113.10/32,203.0.113.11/32\n", `destination_port: "443"`, "destination: 10.20.30.1/32", "protocol: udp", "ingress: []",
 	} {

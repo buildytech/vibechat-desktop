@@ -28,6 +28,7 @@ Each record keeps the decision as it was taken; later changes are added as dated
 | [0022](0022-site-variables.md) | Site variables: `[[NAME]]` macros, `macros.json`, apply and the publish gate | accepted |
 | [0023](0023-multi-server.md) | Several saved servers in the desktop app, one connection at a time | accepted |
 | [0024](0024-headless-sites.md) | Headless sites (remote admin) and the admin panel switch | accepted |
+| [0025](0025-edition-apply.md) | Apply an edition from the desktop app (wizard step, Settings → Server → Edition) | accepted |
 
 The Studio has its own records in [buildytech/studio](https://github.com/buildytech/studio/tree/main/docs/adr), and the
 templates in [buildytech/templates](https://github.com/buildytech/templates).

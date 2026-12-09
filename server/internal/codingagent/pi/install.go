@@ -35,6 +35,15 @@ type Lock struct {
 	Integrity string `json:"integrity"`
 	Entry     string `json:"entry"`
 	Node      string `json:"node"` // the minimum Node (Pi's engines field)
+	// NodeRuntime is the Node the server installs for Pi (`vibechat-server ensure-pi`): linux-x64, sha256 checked.
+	NodeRuntime NodeRuntime `json:"nodeRuntime"`
+}
+
+// NodeRuntime is one pinned Node release tarball.
+type NodeRuntime struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	SHA256  string `json:"sha256"`
 }
 
 // PinnedLock is the lock this build was made with.

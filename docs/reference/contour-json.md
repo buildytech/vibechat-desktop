@@ -8,6 +8,9 @@ is parsed strictly: an unknown field is an error, and the agent stays off rather
 
 **No secrets.** Keys are never in this file; it names the environment variables that hold them.
 
+**Egress.** `vibechat-server egress-domains` prints one host per line, `host:port` when the provider is not on 443
+(GigaChat OAuth: `ngw.devices.sberbank.ru:9443`); the desktop's allowlist opens that port for that host only.
+
 ## Top level
 
 | Field | Type | Meaning |
@@ -18,7 +21,7 @@ is parsed strictly: an unknown field is an error, and the agent stays off rather
 | `provider` | `yandex`, `gigachat` or `openai` | Pi's provider preset |
 | `pi` | object | `node` (Node binary; empty: `VIBECHAT_PI_NODE`, else `node` on `PATH`), `dir` (the folder `fetch-pi` installed into; empty: `VIBECHAT_PI_DIR`) |
 | `yandex` | object | Yandex AI Studio: `folderId`, `baseUrl`, `keepLogging` (do not send `x-data-logging-enabled: false`), `models`. Key: `VIBECHAT_YANDEX_API_KEY` |
-| `gigachat` | object | GigaChat: `scope` (`GIGACHAT_API_PERS`, `GIGACHAT_API_B2B`, `GIGACHAT_API_CORP`), `caFile`, `baseUrl`, `oauthUrl`, `models`. Key: `VIBECHAT_GIGACHAT_AUTH_KEY` |
+| `gigachat` | object | GigaChat: `scope` (`GIGACHAT_API_PERS`, `GIGACHAT_API_B2B`, `GIGACHAT_API_CORP`), `caFile` (empty or `builtin:russian-trusted-ca`: the Russian Trusted Root and Sub CA built into the server; or a PEM file), `baseUrl`, `oauthUrl`, `models`. Key: `VIBECHAT_GIGACHAT_AUTH_KEY`. Combines with `openai` blocks (since 0.2.46): with `"provider": "gigachat"` GigaChat is the default and the `openai` providers follow; with `"provider": "openai"` it comes last. Its models appear as `gigachat/<id>`; the id `gigachat` is reserved |
 | `openai` | object or list of objects | OpenAI-compatible providers; the first is the default, the model menu follows the list |
 
 ## `openai` block

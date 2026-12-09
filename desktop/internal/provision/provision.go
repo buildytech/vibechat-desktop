@@ -1,5 +1,5 @@
 // Package provision is the setup wizard of a user's server (level 1: the user enters the VPS address and the root
-// password once in the app). Over SSH as root it runs ten idempotent steps on a Debian 13 host; every step checks,
+// password once in the app). Over SSH as root it runs eleven idempotent steps on a Debian 13 host; every step checks,
 // acts only when the check says so, then checks again, so a second run continues where the first one stopped:
 //
 //	connect    root + password, the host key pinned (trust on first use; strict on the next runs)
@@ -8,6 +8,8 @@
 //	container  bridge vibechatbr0 (IPv4 only), profile vibechat (2 CPU, 4 GiB, 15 GiB, security.nesting, proxy
 //	           devices 127.0.0.1:18120/18121 on the host), an unprivileged images:debian/13 container
 //	server     the vibechat-server .deb and the pinned Bun, both sha256 checked on the host, installed in the container
+//	edition    optional: the configurator's edition.json and its keys (stdin) -> `vibechat-server edition apply`
+//	           (contour.json, keys in the data folder's credentials, the pinned Node and Pi); none: nothing to do
 //	egress     Incus network ACL on vibechatbr0: egress only to the resolved IPs of Cursor, npm and Bun (GitHub
 //	           releases), refreshed every 10 minutes, the names pinned in the container's /etc/hosts
 //	token      `vibechat-server token new` in the container; the token goes to the app's keychain (Hooks), never
@@ -24,6 +26,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,6 +38,7 @@ const (
 	StepIncus     = "incus"
 	StepContainer = "container"
 	StepServer    = "server"
+	StepEdition   = "edition"
 	StepEgress    = "egress"
 	StepToken     = "token"
 	StepTunnel    = "tunnel"
@@ -43,7 +47,10 @@ const (
 )
 
 // Steps is the order of the wizard.
-var Steps = []string{StepConnect, StepPreflight, StepIncus, StepContainer, StepServer, StepEgress, StepToken, StepTunnel, StepVerify, StepLockdown}
+var Steps = []string{StepConnect, StepPreflight, StepIncus, StepContainer, StepServer, StepEdition, StepEgress, StepToken, StepTunnel, StepVerify, StepLockdown}
+
+// EditionSteps are the steps of ApplyEdition on a server set up before: root by the admin key, no other step.
+var EditionSteps = []string{StepConnect, StepEdition, StepEgress, StepVerify}
 
 // Step states.
 const (
@@ -116,6 +123,12 @@ type Config struct {
 	RollbackAfter time.Duration
 	// Domains of the egress allowlist (default DefaultDomains).
 	Domains []string
+	// Edition is an edition.json of the configurator (optional) and Keys the values of the key names it lists
+	// (EditionInfo.KeyNames), in memory only: they reach the server on stdin. ForceEdition applies the edition even
+	// when the server has it already (Apply edition: new keys).
+	Edition      []byte
+	Keys         map[string]string
+	ForceEdition bool
 }
 
 // Release assets of an app version (the server's protocol matches the app's).
@@ -153,7 +166,26 @@ func (c *Config) defaults() error {
 			return fmt.Errorf("%q is not a domain name", d)
 		}
 	}
-	return nil
+	return checkEditionInput(c.Edition, c.Keys)
+}
+
+// editionDefaults are the defaults and checks of ApplyEdition (no package, no keys of the app: those steps do not run).
+func (c *Config) editionDefaults() error {
+	if c.Container == "" {
+		c.Container = "vibechat-owner"
+	}
+	if len(c.Domains) == 0 {
+		c.Domains = DefaultDomains
+	}
+	if !nameRe.MatchString(c.Container) {
+		return fmt.Errorf("%q is not an instance name", c.Container)
+	}
+	for _, d := range c.Domains {
+		if !domainRe.MatchString(d) {
+			return fmt.Errorf("%q is not a domain name", d)
+		}
+	}
+	return checkEditionInput(c.Edition, c.Keys)
 }
 
 // Run runs the steps in order and stops at the first failure (an *Error).
@@ -188,6 +220,47 @@ func Run(ctx context.Context, cfg Config, h Hooks) error {
 	return nil
 }
 
+// ApplyEdition applies an edition to a server the wizard set up before (EditionSteps): Hooks.Connect opens root with
+// the app's admin key; the edition step (forced), the egress allowlist with its provider hosts, and the verify step
+// (doctor, the app's tunnel login, the snapshot). Nothing else on the server changes.
+func ApplyEdition(ctx context.Context, cfg Config, h Hooks) error {
+	if h.Progress == nil {
+		h.Progress = func(string, string, string) {}
+	}
+	if h.Log == nil {
+		h.Log = func(string) {}
+	}
+	if len(cfg.Edition) == 0 {
+		return &Error{Step: StepConnect, Code: ProblemBadInput, Message: "no edition.json"}
+	}
+	cfg.ForceEdition = true
+	if err := cfg.editionDefaults(); err != nil {
+		return &Error{Step: StepConnect, Code: ProblemBadInput, Message: err.Error()}
+	}
+	h.Progress(StepConnect, Running, "")
+	r, err := h.Connect(ctx)
+	if err != nil {
+		var pe *Error
+		if errors.As(err, &pe) {
+			h.Progress(StepConnect, Failed, pe.Message)
+			return pe
+		}
+		h.Progress(StepConnect, Failed, err.Error())
+		return &Error{Step: StepConnect, Code: ProblemUnreachable, Message: err.Error()}
+	}
+	h.Progress(StepConnect, Done, "")
+	w := &wizard{cfg: cfg, h: h, r: r, stateFile: "edition-state.json"}
+	for _, s := range w.steps() {
+		if !slices.Contains(EditionSteps, s.id) {
+			continue
+		}
+		if err := w.run(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // step: check (exit 0 done, exit todoExit to do, anything else an error), then apply, then check again. A step
 // without apply is a check only (preflight, verify): it is done when the check passes.
 type step struct {
@@ -202,6 +275,12 @@ type wizard struct {
 	h          Hooks
 	r          Runner
 	done       map[string]string // step → time, for state.json
+	// domains is the egress allowlist of this run, once read (egressDomains); editionApplied: the edition step ran.
+	domains        []string
+	editionApplied bool
+	// stateFile is the record of this run in StateDir: state.json for the wizard, edition.json for ApplyEdition
+	// (an edition run must not replace the wizard's record with its four steps).
+	stateFile string
 }
 
 func (w *wizard) finished(ctx context.Context, id string) {

@@ -18,7 +18,8 @@ var (
 	nameRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 	keyLineRe = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]{16,}( [ -~]{0,200})?$`)
 	urlRe     = regexp.MustCompile(`^https?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~%/+-]*)?$`)
-	domainRe  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+	// A name of the egress allowlist, with a TCP port when it is not 443 (GigaChat's OAuth: ngw.devices.sberbank.ru:9443).
+	domainRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[1-9][0-9]{0,4})?$`)
 )
 
 // Fixed names on the host and in the container.
@@ -146,7 +147,8 @@ func (w *wizard) steps() []step {
 		{id: StepIncus, check: w.checkOf(StepIncus, incusCheck, nil), apply: w.applySubsOf(StepIncus, incusApply, nil)},
 		{id: StepContainer, check: w.checkOf(StepContainer, limitsSh+containerCheck, containerVars()), apply: w.applySubsOf(StepContainer, limitsSh+containerApply, containerVars())},
 		{id: StepServer, check: w.releaseGate(w.checkOf(StepServer, fetchReleaseFile+serverCheck, w.serverVars())), apply: w.applyOf(StepServer, fetchReleaseFile+serverApply, w.serverVars())},
-		{id: StepEgress, check: w.checkOf(StepEgress, egressCheck, w.egressVars()), apply: w.applyOf(StepEgress, egressApply(w.egressFiles()), w.egressVars())},
+		{id: StepEdition, check: w.editionStepCheck, apply: w.editionStepApply},
+		{id: StepEgress, check: w.egressStepCheck, apply: w.egressStepApply},
 		{id: StepToken, check: w.tokenCheck, apply: w.tokenApply},
 		{id: StepTunnel, check: w.checkOf(StepTunnel, tunnelCheck, w.tunnelVars()), apply: w.applyOf(StepTunnel, tunnelApply, w.tunnelVars())},
 		{id: StepVerify, check: w.verify},
@@ -400,19 +402,19 @@ awk '{print $1}' "$work/want" > "$STATE/server.sha256"
 
 // ---- egress
 
-func (w *wizard) egressFiles() map[string]string {
+func (w *wizard) egressFilesFor(domains []string) map[string]string {
 	conf := fmt.Sprintf("CONTAINER=%s\nNETWORK=%s\nACL=%s\n", w.cfg.Container, Network, ACL)
 	return map[string]string{
 		"/etc/vibechat/egress.conf":                   conf,
-		"/etc/vibechat/egress.domains":                "# The container's egress allowlist (TCP 443), one name per line; vibechat-egress resolves them.\n" + strings.Join(w.cfg.Domains, "\n") + "\n",
+		"/etc/vibechat/egress.domains":                "# The container's egress allowlist (TCP 443), one name per line; vibechat-egress resolves them.\n" + strings.Join(domains, "\n") + "\n",
 		"/usr/local/sbin/vibechat-egress":             egressScript,
 		"/etc/systemd/system/vibechat-egress.service": egressService,
 		"/etc/systemd/system/vibechat-egress.timer":   egressTimer,
 	}
 }
 
-func (w *wizard) egressVars() map[string]string {
-	files := w.egressFiles()
+func (w *wizard) egressVarsFor(domains []string) map[string]string {
+	files := w.egressFilesFor(domains)
 	paths := make([]string, 0, len(files))
 	for p := range files {
 		paths = append(paths, p)
@@ -472,13 +474,31 @@ exec 9> "$state/egress.lock"
 flock 9
 cur="$(mktemp)" hosts="$(mktemp)"
 trap 'rm -f "$cur" "$hosts" "$hosts.new"' EXIT
-while read -r d; do
-	case "$d" in '' | '#'*) continue ;; esac
+ports="$(mktemp)"
+trap 'rm -f "$cur" "$hosts" "$hosts.new" "$ports"' EXIT
+# A line is a name, or name:port for a provider on another TCP port than 443 (its addresses get that port only).
+while read -r line; do
+	case "$line" in '' | '#'*) continue ;; esac
+	d="${line%%:*}" port=443
+	case "$line" in *:*) port="${line##*:}" ;; esac
+	case "$port" in '' | *[!0-9]*) continue ;; esac
 	for ip in $(getent ahostsv4 "$d" | awk '{print $1}' | sort -u); do
-		echo "$ip" >> "$cur"
+		[ "$port" = 443 ] && echo "$ip" >> "$cur"
+		[ "$port" = 443 ] || echo "$ip $port" >> "$ports"
 		echo "$ip $d" >> "$hosts"
 	done
 done < "$etc/egress.domains"
+extra=""
+for port in $(awk '{print $2}' "$ports" | sort -un); do
+	ips="$(awk -v p="$port" '$2 == p {print $1 "/32"}' "$ports" | sort -u | paste -sd, -)"
+	extra="$extra- action: allow
+  protocol: tcp
+  destination: $ips
+  destination_port: \"$port\"
+  description: model provider on port $port
+  state: enabled
+"
+done
 if [ ! -s "$cur" ]; then
 	echo "vibechat-egress: no name resolved; the allowlist stays as it was" >&2
 	exit 1
@@ -498,7 +518,7 @@ egress:
   destination_port: "443"
   description: Cursor, npm, Bun, GitHub and Go
   state: enabled
-- action: allow
+$extra- action: allow
   protocol: udp
   destination: $gw/32
   destination_port: "53"
@@ -824,13 +844,18 @@ func (w *wizard) lockdown(ctx context.Context) error {
 
 // ---- state
 
-// record writes the steps done so far to StateDir/state.json on the host (for people; the checks decide).
+// record writes the steps done so far to StateDir/state.json on the host (for people; the checks decide);
+// ApplyEdition writes StateDir/edition-state.json instead.
 func (w *wizard) record(ctx context.Context, done map[string]string) {
 	raw, _ := json.MarshalIndent(map[string]any{"container": w.cfg.Container, "steps": done}, "", "  ")
+	name := w.stateFile
+	if name == "" {
+		name = "state.json"
+	}
 	body := `install -d -m 700 "$STATE"
-cat > "$STATE/state.json.tmp" && mv "$STATE/state.json.tmp" "$STATE/state.json"
+cat > "$STATE/$F.tmp" && mv "$STATE/$F.tmp" "$STATE/$F"
 `
-	if _, err := w.sh(ctx, script("state", "write", w.vars(nil), body), append(raw, '\n')); err != nil {
+	if _, err := w.sh(ctx, script("state", "write", w.vars(map[string]string{"F": name}), body), append(raw, '\n')); err != nil {
 		w.h.Log("provision: state.json: " + err.Error())
 	}
 }

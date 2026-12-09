@@ -30,7 +30,7 @@ func TestEditionApplyWritesContour(t *testing.T) {
 	_ = os.WriteFile(f, []byte(privateEdition), 0o600)
 	t.Setenv("VIBECHAT_CONTOUR_FILE", "")
 	var out, errb bytes.Buffer
-	if code := editionCmd(paths{data: dir}, []string{"apply", f}, &out, &errb); code != 0 {
+	if code := editionCmd(paths{data: dir}, []string{"apply", "--no-pi", f}, strings.NewReader(""), &out, &errb); code != 0 {
 		t.Fatalf("apply: %d %s", code, errb.String())
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "contour.json"))
@@ -82,5 +82,103 @@ func TestEditionFailsClosed(t *testing.T) {
 	})
 	if _, err := parseEdition(only); err != nil {
 		t.Fatalf("cursor-only: %v", err)
+	}
+}
+
+// apply --keys-stdin stores the keys (names only in the output), a second apply with another edition keeps them and
+// the previous contour, and never touches other files of the data folder.
+func TestEditionApplyKeysAndReapply(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("VIBECHAT_CONTOUR_FILE", "")
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+	project := filepath.Join(dir, "projects", "garage", "site.txt")
+	_ = os.MkdirAll(filepath.Dir(project), 0o755)
+	_ = os.WriteFile(project, []byte("keep"), 0o644)
+	f := filepath.Join(dir, "in.json")
+	_ = os.WriteFile(f, []byte(privateEdition), 0o600)
+	secret := "sk-test-0123456789"
+	var out, errb bytes.Buffer
+	if code := editionCmd(paths{data: dir}, []string{"apply", "--no-pi", "--keys-stdin", f}, strings.NewReader("VIBECHAT_CLOUDRU_KEY="+secret+"\n"), &out, &errb); code != 0 {
+		t.Fatalf("apply: %d %s", code, errb.String())
+	}
+	if strings.Contains(out.String()+errb.String(), secret) {
+		t.Fatal("the key was printed")
+	}
+	if !strings.Contains(out.String(), "every key of the edition is set") {
+		t.Fatal(out.String())
+	}
+	st, err := os.Stat(filepath.Join(dir, "secrets", "credentials", "VIBECHAT_CLOUDRU_KEY"))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v %v", err, st)
+	}
+	// Re-apply: GigaChat first, Cloud.ru second, no keys on stdin.
+	giga := mutate(t, func(m map[string]any) {
+		ps := m["providers"].([]any)
+		g := map[string]any{"id": "gigachat", "label": "GigaChat", "jurisdiction": "ru", "baseUrl": "https://api.giga.chat/v1",
+			"keyEnv": "VIBECHAT_GIGACHAT_AUTH_KEY", "gigachat": map[string]any{"scope": "GIGACHAT_API_PERS"},
+			"models": []any{map[string]any{"id": "gigachat-2-max", "label": "GigaChat 2 Max", "upstream": "GigaChat-2-Max"}}}
+		m["providers"] = append([]any{g}, ps...)
+	})
+	_ = os.WriteFile(f, giga, 0o600)
+	out.Reset()
+	if code := editionCmd(paths{data: dir}, []string{"apply", "--no-pi", f}, strings.NewReader(""), &out, &errb); code != 0 {
+		t.Fatalf("re-apply: %d %s", code, errb.String())
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "contour.json"))
+	for _, want := range []string{`"provider": "gigachat"`, `"scope": "GIGACHAT_API_PERS"`, `"id": "cloudru"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("contour lacks %s: %s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "api.giga.chat") {
+		t.Fatal("the default GigaChat URL is not written")
+	}
+	if prev, err := os.ReadFile(filepath.Join(dir, "contour.json.prev")); err != nil || strings.Contains(string(prev), "gigachat\"") {
+		t.Fatalf("prev: %v %s", err, prev)
+	}
+	if !strings.Contains(out.String(), "keys not set yet: VIBECHAT_GIGACHAT_AUTH_KEY") || strings.Contains(out.String(), "VIBECHAT_CLOUDRU_KEY,") {
+		t.Fatal(out.String())
+	}
+	if b, _ := os.ReadFile(project); string(b) != "keep" {
+		t.Fatal("project touched")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "edition.json")); !strings.Contains(string(b), "GIGACHAT_API_PERS") {
+		t.Fatal("edition copy")
+	}
+}
+
+func TestEditionGigaChatRules(t *testing.T) {
+	g := func(mut func(p map[string]any)) []byte {
+		return mutate(t, func(m map[string]any) {
+			p := m["providers"].([]any)[0].(map[string]any)
+			p["keyEnv"] = "VIBECHAT_GIGACHAT_AUTH_KEY"
+			p["gigachat"] = map[string]any{"scope": "GIGACHAT_API_B2B"}
+			if mut != nil {
+				mut(p)
+			}
+		})
+	}
+	if _, err := parseEdition(g(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseEdition(g(func(p map[string]any) { p["keyEnv"] = "VIBECHAT_CLOUDRU_KEY" })); err == nil {
+		t.Fatal("wrong GigaChat key name accepted")
+	}
+	if _, err := parseEdition(g(func(p map[string]any) { p["gigachat"] = map[string]any{"scope": "x", "extra": 1} })); err == nil {
+		t.Fatal("unknown gigachat field accepted")
+	}
+	e, _ := parseEdition(g(func(p map[string]any) { p["gigachat"] = map[string]any{"scope": "WRONG"} }))
+	if _, err := contourOf(e, piPaths{}); err == nil {
+		t.Fatal("bad scope accepted by the contour check")
+	}
+}
+
+func TestReadKeysRefusesOtherNames(t *testing.T) {
+	if _, err := readKeys(strings.NewReader("PATH=/x\n")); err == nil {
+		t.Fatal("PATH accepted")
+	}
+	k, err := readKeys(strings.NewReader("# c\nCURSOR_API_KEY=a\nVIBECHAT_X_KEY=b\n"))
+	if err != nil || k["CURSOR_API_KEY"] != "a" || k["VIBECHAT_X_KEY"] != "b" {
+		t.Fatal(k, err)
 	}
 }

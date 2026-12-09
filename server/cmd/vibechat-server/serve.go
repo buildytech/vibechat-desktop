@@ -256,7 +256,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	}
 	// Pi provider keys: from credential files into memory, never in this process's environment (and so never in a
 	// child's or in /proc/<pid>/environ).
-	creds, problems := credentials.Load(credentials.Dirs()...)
+	creds, problems := credentials.Load(credentials.Dirs(p.data)...)
 	for _, pr := range problems {
 		log.Print(pr)
 	}
@@ -266,7 +266,7 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	log.SetOutput(io.MultiWriter(log.Writer(), ring))
 	logf := func(s string) { log.Print(s) }
 	// Project tools (bun install, the dev server) never see the data folder: secrets, auth, other projects.
-	isolate.Configure(isolate.Config{Hide: append([]string{p.data}, credentials.Dirs()...), Require: isolate.RequireFromEnv()})
+	isolate.Configure(isolate.Config{Hide: append([]string{p.data}, credentials.Dirs(p.data)...), Require: isolate.RequireFromEnv()})
 	// Layer templates (the Go starter) are downloaded once per pinned commit, checked, and kept here.
 	templates.SetCacheDir(filepath.Join(p.data, "cache", "templates"))
 	switch mode, err := isolate.Mode(); {

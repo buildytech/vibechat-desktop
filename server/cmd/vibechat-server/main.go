@@ -115,7 +115,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "doctor":
 		return doctor(p, defaultListen, stdout)
 	case "edition":
-		return editionCmd(p, args, stdout, stderr)
+		return editionCmd(p, args, stdin, stdout, stderr)
 	case "credentials":
 		return credentialsCmd(args, stdout, stderr)
 	case "egress-domains":
@@ -124,6 +124,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return update(args, stdout, stderr)
 	case "ensure-go":
 		return ensureGo(args, stdout, stderr)
+	case "ensure-pi":
+		return ensurePi(args, stdout, stderr)
 	case "go-dev":
 		return goDev(args, stdout, stderr)
 	case "ensure-postgres":
@@ -137,7 +139,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "--bridge-smoke":
 		return hostwire.BridgeSmoke(p.data, "stderr")
 	case "-h", "--help", "help":
-		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | ensure-postgres | credentials list|import <envfile> | doctor | edition check|apply <file> | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
+		fmt.Fprintln(stdout, "vibechat-server [serve | token new | set-key | forget-key | set-postgres-admin | ensure-postgres | credentials list|import <envfile> | doctor | edition check|apply <file> | ensure-pi | egress-domains | update | ensure-go | go-dev | ensure-rust | cargo-dev | --check-key | --version]")
 		return 0
 	}
 	fmt.Fprintf(stderr, "vibechat-server: unknown command %q (try --help)\n", cmd)

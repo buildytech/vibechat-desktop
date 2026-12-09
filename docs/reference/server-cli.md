@@ -17,8 +17,9 @@ service user: `sudo -u vibechat vibechat-server …`. Commands that install soft
 | `credentials import <envfile>` | as root: moves the `VIBECHAT_*_KEY` lines of an old EnvironmentFile into `/etc/vibechat/credentials/` (one 0600 file per key, owned by `vibechat`) ([hardening](../operations/hardening.md)) |
 | `doctor` | checks the install, one line per check ([diagnostics](../operations/diagnostics.md)) |
 | `edition check <edition.json>` | validates an edition for this server, fail-closed |
-| `edition apply <edition.json>` | validates it and writes the `contour.json` it implies, then names the key variables to set ([edition.json](edition-json.md)) |
-| `egress-domains` | prints the provider hosts of the contour, for the container's egress allowlist |
+| `edition apply [--keys-stdin] [--pi-from DIR] [--no-pi] [--pi-root DIR] <edition.json>` | as root, idempotent: installs Pi when the edition runs it, writes the `contour.json` it implies and `<data>/edition.json`, stores the keys read from stdin (0600), names the keys still missing ([edition.json](edition-json.md)) |
+| `ensure-pi [--root DIR] [--from DIR]` | installs the pinned Node (sha256) and Pi (sha512) into `/opt/vibechat/node` and `/opt/vibechat/pi`; `--from` takes the tarballs from a folder instead of downloading |
+| `egress-domains` | prints the provider hosts of the contour (`host:port` when not 443), for the container's egress allowlist |
 | `update [--check]` | installs the newest official release if it is newer (`--check`: only report) ([updates](../operations/updates.md)) |
 | `ensure-go [--root DIR]` | installs the pinned Go toolchain (default `/opt/vibechat/go`) |
 | `ensure-rust [--root DIR]` | installs the pinned Rust toolchain (default `/opt/vibechat/rust`) |

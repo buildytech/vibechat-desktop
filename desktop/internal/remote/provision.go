@@ -28,9 +28,11 @@ type ProvisionOptions struct {
 
 // ProvisionInput is DesktopProvisionInputSchema.
 type ProvisionInput struct {
-	Address       string `json:"address"`
-	Password      string `json:"password"`
-	RootPublicKey string `json:"rootPublicKey,omitempty"`
+	Address       string            `json:"address"`
+	Password      string            `json:"password"`
+	RootPublicKey string            `json:"rootPublicKey,omitempty"`
+	Edition       string            `json:"edition,omitempty"`
+	Keys          map[string]string `json:"keys,omitempty"`
 }
 
 // ProvisionStep is one entry of DesktopProvision.steps; times are Unix milliseconds of the app's clock.
@@ -146,6 +148,9 @@ func (m *Manager) StartProvision(in ProvisionInput) (Provision, bool) {
 	if in.Password == "" || len(in.Password) > 1024 {
 		return bad("enter the root password of the server")
 	}
+	if err := checkEditionKeys(in.Edition, in.Keys); err != nil {
+		return bad("edition: " + err.Error())
+	}
 	rootKey := strings.TrimSpace(in.RootPublicKey)
 	m.mu.Lock()
 	if m.provRunning {
@@ -159,7 +164,11 @@ func (m *Manager) StartProvision(in ProvisionInput) (Provision, bool) {
 	m.prov, m.provRunning = &p, true
 	m.mu.Unlock()
 	pw := []byte(in.Password)
-	go m.runProvision(addr, hostport, pw, rootKey, o)
+	keys := map[string]string{}
+	for n, v := range in.Keys {
+		keys[n] = v
+	}
+	go m.runProvision(addr, hostport, pw, rootKey, []byte(strings.TrimSpace(in.Edition)), keys, o)
 	return m.Provision(), true
 }
 
@@ -244,7 +253,7 @@ func (m *Manager) endProvision(problem *Problem) {
 	m.prov.State = "done"
 }
 
-func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string, o ProvisionOptions) {
+func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string, edition []byte, keys map[string]string, o ProvisionOptions) {
 	defer func() {
 		for i := range pw {
 			pw[i] = 0
@@ -252,7 +261,12 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 	}()
 	var tok atomic.Value // the host token, once read or made (for the scrubber)
 	tok.Store([]byte(nil))
-	scrub := scrubber(func() []byte { return pw }, func() []byte { b, _ := tok.Load().([]byte); return b })
+	defer func() {
+		for n := range keys {
+			keys[n] = ""
+		}
+	}()
+	scrub := scrubber(append(keyScrubbers(keys), func() []byte { return pw }, func() []byte { b, _ := tok.Load().([]byte); return b })...)
 	logf := func(s string) { m.provLog(scrub(s)) }
 	end := func(p *Problem) {
 		if p != nil {
@@ -402,7 +416,7 @@ func (m *Manager) runProvision(addr, hostport string, pw []byte, rootKey string,
 	}
 	cfg := provision.Config{
 		Container: o.Container, AppKey: authorizedLine(signer.PublicKey()), RootKey: rootKey, AdminKey: admin.PublicKey,
-		DebURL: o.DebURL, SumsURL: o.SumsURL, RollbackAfter: o.RollbackAfter,
+		DebURL: o.DebURL, SumsURL: o.SumsURL, RollbackAfter: o.RollbackAfter, Edition: edition, Keys: keys,
 	}
 	if err := provision.Run(ctx, cfg, hooks); err != nil {
 		var pe *provision.Error

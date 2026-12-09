@@ -18,7 +18,7 @@ import (
 func credentialsCmd(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) == 1 && args[0] == "list":
-		s, problems := credentials.Load(credentials.Dirs()...)
+		s, problems := credentials.Load(credentials.Dirs(serverPaths(os.Getenv).data)...)
 		for _, p := range problems {
 			fmt.Fprintln(stderr, p)
 		}

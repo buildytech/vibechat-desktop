@@ -264,8 +264,11 @@ func (c Config) Validate() error {
 		if g == nil {
 			return errors.New(`provider "gigachat" needs a "gigachat" block`)
 		}
-		if c.Yandex != nil || len(c.OpenAI) > 0 {
-			return errors.New(`one provider only: remove the other provider blocks (egress is opened for the chosen provider alone)`)
+		if c.Yandex != nil {
+			return errors.New(`one provider only: remove the "yandex" block (GigaChat combines with "openai" blocks only)`)
+		}
+		if err := c.validateOpenAI(); err != nil {
+			return err
 		}
 		if !scopes[g.Scope] {
 			return errors.New(`gigachat.scope must be GIGACHAT_API_PERS, GIGACHAT_API_B2B or GIGACHAT_API_CORP`)
@@ -281,27 +284,23 @@ func (c Config) Validate() error {
 		if len(c.OpenAI) == 0 {
 			return errors.New(`provider "openai" needs an "openai" block`)
 		}
-		if c.Yandex != nil || c.GigaChat != nil {
-			return errors.New(`one provider only: remove the other provider blocks (egress is opened for the chosen provider alone)`)
+		if c.Yandex != nil {
+			return errors.New(`one provider only: remove the "yandex" block (OpenAI-compatible blocks combine with "gigachat" only)`)
 		}
-		ids, models := map[string]bool{}, map[string]string{}
-		for _, o := range c.OpenAI {
-			if o == nil {
-				return errors.New(`openai: an empty provider block`)
+		if err := c.validateOpenAI(); err != nil {
+			return err
+		}
+		if g := c.GigaChat; g != nil {
+			if !scopes[g.Scope] {
+				return errors.New(`gigachat.scope must be GIGACHAT_API_PERS, GIGACHAT_API_B2B or GIGACHAT_API_CORP`)
 			}
-			if err := o.validate(); err != nil {
+			if err := checkURL("gigachat.baseUrl", g.BaseURL); err != nil {
 				return err
 			}
-			if ids[o.ID] {
-				return fmt.Errorf("openai.id %q is listed twice", o.ID)
+			if err := checkURL("gigachat.oauthUrl", g.OAuthURL); err != nil {
+				return err
 			}
-			ids[o.ID] = true
-			for _, m := range o.Models {
-				if other, dup := models[m.ID]; dup {
-					return fmt.Errorf("model id %q is in both %s and %s: ids are unique across the providers", m.ID, other, o.ID)
-				}
-				models[m.ID] = o.ID
-			}
+			return pi.ValidateModels(g.Models)
 		}
 		return nil
 	case "":
@@ -309,6 +308,43 @@ func (c Config) Validate() error {
 	}
 	return fmt.Errorf(`unknown provider %q (yandex, gigachat or openai)`, c.Provider)
 }
+
+// validateOpenAI checks the "openai" blocks and that every provider and model id is unique across all the providers
+// (a "gigachat" block is the provider "gigachat").
+func (c Config) validateOpenAI() error {
+	ids, models := map[string]bool{}, map[string]string{}
+	if c.GigaChat != nil {
+		ids[GigaChatID] = true
+		for _, m := range c.GigaChat.Models {
+			models[m.ID] = GigaChatID
+		}
+	}
+	for _, o := range c.OpenAI {
+		if o == nil {
+			return errors.New(`openai: an empty provider block`)
+		}
+		if err := o.validate(); err != nil {
+			return err
+		}
+		if ids[o.ID] {
+			if o.ID == GigaChatID {
+				return errors.New(`openai.id "gigachat" is the id of the "gigachat" block: pick another id`)
+			}
+			return fmt.Errorf("openai.id %q is listed twice", o.ID)
+		}
+		ids[o.ID] = true
+		for _, m := range o.Models {
+			if other, dup := models[m.ID]; dup {
+				return fmt.Errorf("model id %q is in both %s and %s: ids are unique across the providers", m.ID, other, o.ID)
+			}
+			models[m.ID] = o.ID
+		}
+	}
+	return nil
+}
+
+// GigaChatID is the provider id of the "gigachat" block in the model menu.
+const GigaChatID = "gigachat"
 
 func (o *OpenAIConfig) validate() error {
 	if !providerID.MatchString(o.ID) {
@@ -352,18 +388,28 @@ func (o *OpenAIConfig) validate() error {
 // ProviderName is the provider id of the model menu: the preset's name, or the id of the (first) "openai" block, the
 // default provider.
 func (c Config) ProviderName() string {
-	if c.Provider == "openai" && len(c.OpenAI) > 0 {
-		return c.OpenAI[0].ID
+	if ids := c.ProviderIDs(); len(ids) > 0 {
+		return ids[0]
 	}
 	return c.Provider
 }
 
+// multi: the menu has models of more than one provider (they carry their provider id).
+func (c Config) multi() bool { return len(c.ProviderIDs()) > 1 }
+
 // ProviderIDs are all the provider ids of the menu, default first.
 func (c Config) ProviderIDs() []string {
-	if c.Provider == "openai" {
-		ids := make([]string, 0, len(c.OpenAI))
+	switch c.Provider {
+	case "openai", "gigachat":
+		ids := make([]string, 0, len(c.OpenAI)+1)
+		if c.GigaChat != nil && c.Provider == "gigachat" {
+			ids = append(ids, GigaChatID)
+		}
 		for _, o := range c.OpenAI {
 			ids = append(ids, o.ID)
+		}
+		if c.GigaChat != nil && c.Provider == "openai" {
+			ids = append(ids, GigaChatID)
 		}
 		return ids
 	}
@@ -372,7 +418,7 @@ func (c Config) ProviderIDs() []string {
 
 // Compat is the models.json compat overrides of the provider (a contour with several providers carries them per model).
 func (c Config) Compat() map[string]any {
-	if c.Provider == "openai" && len(c.OpenAI) == 1 {
+	if c.Provider == "openai" && len(c.OpenAI) == 1 && c.GigaChat == nil {
 		return c.OpenAI[0].Compat
 	}
 	return nil
@@ -423,34 +469,43 @@ func (c Config) BuildProvider(env Env) (providergw.Provider, []pi.ModelEntry, er
 			Key: func() string { return strings.TrimSpace(getenv(EnvYandexKey)) }}
 		models, ids := resolve(y.Models, y.FolderID)
 		return providergw.WithModels(prov, ids), models, nil
-	case "gigachat":
-		g := c.GigaChat
-		prov0 := &providergw.GigaChat{BaseURL: g.BaseURL, Tokens: &providergw.GigaTokens{URL: g.OAuthURL}}
-		client, err := providergw.NewClient(prov0.Hosts(), g.CAFile)
-		if err != nil {
-			return nil, nil, err
-		}
-		tokens := &providergw.GigaTokens{Scope: g.Scope, URL: g.OAuthURL, Client: client,
-			AuthKey: func() string { return strings.TrimSpace(getenv(EnvGigaChatKey)) }}
-		prov := &providergw.GigaChat{BaseURL: g.BaseURL, Tokens: tokens, Client: client}
-		models, ids := resolve(g.Models, "")
-		return providergw.WithModels(prov, ids), models, nil
-	case "openai":
+	case "gigachat", "openai":
+		multi := c.multi()
 		var parts []providergw.Part
 		var all []pi.ModelEntry
-		for _, o := range c.OpenAI {
-			prov, err := o.build(getenv, env.WrapTransport)
-			if err != nil {
-				return nil, nil, err
-			}
-			models, ids := resolve(o.Models, "")
-			for i := range models {
-				models[i].Provider = o.ID
-				if len(c.OpenAI) > 1 {
-					models[i].Compat = o.Compat
+		for _, id := range c.ProviderIDs() {
+			var prov providergw.Provider
+			var models []pi.ModelEntry
+			var ids map[string]string
+			if id == GigaChatID && c.GigaChat != nil {
+				g := c.GigaChat
+				p, err := g.build(getenv)
+				if err != nil {
+					return nil, nil, err
+				}
+				prov = p
+				models, ids = resolve(g.Models, "")
+				if multi {
+					for i := range models {
+						models[i].Provider = GigaChatID
+					}
+				}
+			} else {
+				o := c.openAIByID(id)
+				p, err := o.build(getenv, env.WrapTransport)
+				if err != nil {
+					return nil, nil, err
+				}
+				prov = p
+				models, ids = resolve(o.Models, "")
+				for i := range models {
+					models[i].Provider = o.ID
+					if multi {
+						models[i].Compat = o.Compat
+					}
 				}
 			}
-			if len(c.OpenAI) == 1 {
+			if !multi {
 				return providergw.WithModels(prov, ids), models, nil
 			}
 			parts = append(parts, providergw.Part{Provider: prov, Models: ids})
@@ -463,6 +518,32 @@ func (c Config) BuildProvider(env Env) (providergw.Provider, []pi.ModelEntry, er
 		return routed, all, nil
 	}
 	return nil, nil, fmt.Errorf("unknown provider %q", c.Provider)
+}
+
+func (c Config) openAIByID(id string) *OpenAIConfig {
+	for _, o := range c.OpenAI {
+		if o.ID == id {
+			return o
+		}
+	}
+	return nil
+}
+
+// build is the GigaChat provider; an empty caFile is the built-in Russian Trusted Root CA (GigaChat's certificates
+// chain to it).
+func (g *GigaChatConfig) build(getenv func(string) string) (*providergw.GigaChat, error) {
+	prov0 := &providergw.GigaChat{BaseURL: g.BaseURL, Tokens: &providergw.GigaTokens{URL: g.OAuthURL}}
+	ca := g.CAFile
+	if ca == "" {
+		ca = providergw.BuiltinRussianCA
+	}
+	client, err := providergw.NewClient(prov0.Hosts(), ca)
+	if err != nil {
+		return nil, err
+	}
+	tokens := &providergw.GigaTokens{Scope: g.Scope, URL: g.OAuthURL, Client: client,
+		AuthKey: func() string { return strings.TrimSpace(getenv(EnvGigaChatKey)) }}
+	return &providergw.GigaChat{BaseURL: g.BaseURL, Tokens: tokens, Client: client}, nil
 }
 
 // build is the provider of one "openai" block, its credential read from the environment per call.
@@ -515,6 +596,40 @@ func (c Config) EgressHosts() ([]string, error) {
 	return prov.Hosts(), nil
 }
 
+// EgressTargets are EgressHosts with the port when it is not 443 ("ngw.devices.sberbank.ru:9443", GigaChat's OAuth):
+// the lines of the host's egress allowlist (`vibechat-server egress-domains`).
+func (c Config) EgressTargets() ([]string, error) {
+	hosts, err := c.EgressHosts()
+	if err != nil || len(hosts) == 0 {
+		return hosts, err
+	}
+	ports := map[string]string{}
+	add := func(raw string) {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" && u.Port() != "" && u.Port() != "443" {
+			ports[u.Hostname()] = u.Port()
+		}
+	}
+	if g := c.GigaChat; g != nil {
+		add(firstNonEmpty(g.BaseURL, providergw.GigaChatBaseURL))
+		add(firstNonEmpty(g.OAuthURL, providergw.GigaChatOAuthURL))
+	}
+	for _, o := range c.OpenAI {
+		add(o.BaseURL)
+	}
+	if y := c.Yandex; y != nil {
+		add(y.BaseURL)
+	}
+	out := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		if p, ok := ports[h]; ok {
+			out = append(out, h+":"+p)
+		} else {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
 // ProviderKeySet answers, per provider id of the menu, whether its credential is set in the environment (a provider
 // that needs no key always is). It reads the environment per call, nothing is stored.
 func (c Config) ProviderKeySet(getenv func(string) string) func(provider string) bool {
@@ -526,9 +641,10 @@ func (c Config) ProviderKeySet(getenv func(string) string) func(provider string)
 		switch c.Provider {
 		case "yandex":
 			return set(EnvYandexKey)
-		case "gigachat":
-			return set(EnvGigaChatKey)
-		case "openai":
+		case "gigachat", "openai":
+			if provider == GigaChatID && c.GigaChat != nil {
+				return set(EnvGigaChatKey)
+			}
 			for _, o := range c.OpenAI {
 				if o.ID == provider {
 					return o.NoKey || set(o.KeyEnv)
@@ -565,10 +681,14 @@ func Build(c Config, env Env) (*pi.Adapter, error) {
 	}
 	install, locErr := pi.Locate(pi.PinnedLock(), node, dir, env.LookPath)
 	label := "Pi · " + map[string]string{"yandex": "Yandex AI Studio", "gigachat": "GigaChat"}[c.Provider]
-	if c.Provider == "openai" {
-		names := make([]string, 0, len(c.OpenAI))
-		for _, o := range c.OpenAI {
-			names = append(names, firstNonEmpty(o.Label, o.ID))
+	if c.Provider == "openai" || (c.Provider == "gigachat" && len(c.OpenAI) > 0) {
+		names := make([]string, 0, len(c.OpenAI)+1)
+		for _, id := range c.ProviderIDs() {
+			if id == GigaChatID && c.GigaChat != nil {
+				names = append(names, "GigaChat")
+			} else if o := c.openAIByID(id); o != nil {
+				names = append(names, firstNonEmpty(o.Label, o.ID))
+			}
 		}
 		label = "Pi · " + strings.Join(names, " · ")
 	}

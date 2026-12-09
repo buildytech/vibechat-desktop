@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,11 +16,21 @@ import (
 	"time"
 )
 
+// BuiltinRussianCA is the caFile value of the built-in Russian Trusted Root CA bundle (russian_trusted_ca.pem: the
+// root, valid to 2032, and its sub CA, from https://gu-st.ru/content/lending/).
+const BuiltinRussianCA = "builtin:russian-trusted-ca"
+
+//go:embed russian_trusted_ca.pem
+var russianTrustedCA []byte
+
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
 
 // NewClient is the HTTP client of a provider: it connects only to the given hostnames (nothing else can be reached
 // through the gateway, whatever a request or a redirect says), and trusts the extra CA bundle when caFile is set (the
 // Russian Trusted Root CA for GigaChat).
+//
+// caFile BuiltinRussianCA is the Russian Trusted Root and Sub CA (the Ministry of Digital Development, gu-st.ru)
+// shipped inside the binary, so a GigaChat provider needs no file on the server.
 func NewClient(hosts []string, caFile string) (*http.Client, error) {
 	allowed := map[string]bool{}
 	for _, h := range hosts {
@@ -29,7 +40,11 @@ func NewClient(hosts []string, caFile string) (*http.Client, error) {
 	if err != nil || pool == nil {
 		pool = x509.NewCertPool()
 	}
-	if caFile != "" {
+	if caFile == BuiltinRussianCA {
+		if !pool.AppendCertsFromPEM(russianTrustedCA) {
+			return nil, errors.New("CA bundle: the built-in Russian Trusted CA does not parse")
+		}
+	} else if caFile != "" {
 		pem, err := os.ReadFile(caFile)
 		if err != nil {
 			return nil, fmt.Errorf("CA bundle: %w", err)

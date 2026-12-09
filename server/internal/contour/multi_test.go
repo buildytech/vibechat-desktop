@@ -65,7 +65,8 @@ func TestSeveralOpenAIProvidersValidation(t *testing.T) {
 		"echo reserved":    {doc(strings.Replace(one("a", "m"), `"models"`, `"quirks":{"echoFields":["role"]},"models"`, 1)), "OpenAI message format"},
 		"echo bad name":    {doc(strings.Replace(one("a", "m"), `"models"`, `"quirks":{"echoFields":["Tool-State"]},"models"`, 1)), "echo field"},
 		"body reserved":    {doc(strings.Replace(one("a", "m"), `"models"`, `"body":{"messages":[]},"models"`, 1)), "cannot be preset"},
-		"two kinds":        {strings.Replace(doc(one("a", "m")), `"openai":[`, `"gigachat":{"scope":"GIGACHAT_API_PERS","models":[{"id":"g"}]},"openai":[`, 1), "one provider only"},
+		"two kinds":        {strings.Replace(doc(one("a", "m")), `"openai":[`, `"yandex":{"folderId":"f","models":[{"id":"g"}]},"openai":[`, 1), "one provider only"},
+		"gigachat id":      {strings.Replace(doc(one("gigachat", "m")), `"openai":[`, `"gigachat":{"scope":"GIGACHAT_API_PERS","models":[{"id":"g"}]},"openai":[`, 1), "id of the \"gigachat\" block"},
 	}
 	for name, c := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -144,5 +145,43 @@ func TestShippedExampleContour(t *testing.T) {
 	hosts, _ := c.EgressHosts()
 	if strings.Join(hosts, ",") != "foundation-models.api.cloud.ru,openrouter.ai" {
 		t.Fatal(hosts)
+	}
+}
+
+// GigaChat (its own OAuth and CA) and OpenAI-compatible blocks in one menu: "provider" names the default, the hosts
+// are both, the OAuth port is kept for the host's allowlist, and each provider's key is its own.
+func TestGigaChatWithOpenAIBlocks(t *testing.T) {
+	doc := `{"runtime":"pi","provider":"gigachat","gigachat":{"scope":"GIGACHAT_API_PERS","models":[{"id":"gigachat-2-max","upstream":"GigaChat-2-Max"}]},
+"openai":[{"id":"cloudru","baseUrl":"https://foundation-models.api.cloud.ru/v1","keyEnv":"VIBECHAT_CLOUDRU_KEY","models":[{"id":"gigachat-4"}]}]}`
+	c, err := Parse([]byte(doc), "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.ProviderIDs(), ","); got != "gigachat,cloudru" {
+		t.Fatal(got)
+	}
+	targets, err := c.EgressTargets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(targets, ","); !strings.Contains(got, "ngw.devices.sberbank.ru:9443") || !strings.Contains(got, "foundation-models.api.cloud.ru") || !strings.Contains(got, "api.giga.chat") {
+		t.Fatal(got)
+	}
+	_, models, err := c.BuildProvider(Env{Getenv: func(string) string { return "" }})
+	if err != nil || len(models) != 2 || models[0].Provider != "gigachat" || models[1].Provider != "cloudru" {
+		t.Fatalf("%v %+v", err, models)
+	}
+	set := c.ProviderKeySet(func(n string) string {
+		if n == EnvGigaChatKey {
+			return "k"
+		}
+		return ""
+	})
+	if !set("gigachat") || set("cloudru") {
+		t.Fatal("keys per provider")
+	}
+	c.Provider = "openai"
+	if got := strings.Join(c.ProviderIDs(), ","); got != "cloudru,gigachat" {
+		t.Fatal(got)
 	}
 }

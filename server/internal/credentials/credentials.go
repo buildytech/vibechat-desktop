@@ -118,9 +118,48 @@ func (s *Store) Describe() string {
 	return strings.Join(out, ", ")
 }
 
-// Dirs are the folders Load reads on this machine: $CREDENTIALS_DIRECTORY, then Dir.
-func Dirs() []string {
-	return []string{os.Getenv("CREDENTIALS_DIRECTORY"), Dir}
+// DataDir is the credentials folder inside the server's data folder (<data>/secrets/credentials): the one the server
+// itself writes (Settings > Agents > Providers, `edition apply`), since the service cannot write /etc.
+func DataDir(data string) string { return filepath.Join(data, "secrets", "credentials") }
+
+// Dirs are the folders Load reads on this machine, first wins: $CREDENTIALS_DIRECTORY, the data folder's
+// (DataDir; skipped when data is ""), then Dir.
+func Dirs(data string) []string {
+	out := []string{os.Getenv("CREDENTIALS_DIRECTORY")}
+	if data != "" {
+		out = append(out, DataDir(data))
+	}
+	return append(out, Dir)
+}
+
+// Set replaces (value != "") or drops (value == "") one key in memory: the provider uses it from the next call. The
+// file is the caller's (Write).
+func (s *Store) Set(name, value, source string) {
+	if s == nil || !NameRe.MatchString(name) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.keys == nil {
+		s.keys, s.source = map[string]string{}, map[string]string{}
+	}
+	if v := strings.TrimSpace(value); v != "" {
+		s.keys[name], s.source[name] = v, source
+		return
+	}
+	delete(s.keys, name)
+	delete(s.source, name)
+}
+
+// Has reports whether a key of that name is loaded (never its value).
+func (s *Store) Has(name string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, ok := s.keys[name]
+	return ok
 }
 
 // ParseEnvFile reads NAME=value lines of an EnvironmentFile (comments, blank lines, `export ` and quotes allowed) and

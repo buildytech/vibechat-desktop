@@ -23,7 +23,7 @@ func contourPaths(t *testing.T, doc string) paths {
 func TestEgressDomainsListsTheChosenProviderOnly(t *testing.T) {
 	var out, errb bytes.Buffer
 	p := contourPaths(t, `{"runtime":"pi","provider":"gigachat","gigachat":{"scope":"GIGACHAT_API_B2B","models":[{"id":"g"}]}}`)
-	if code := egressDomains(p, &out, &errb); code != 0 || out.String() != "api.giga.chat\nngw.devices.sberbank.ru\n" {
+	if code := egressDomains(p, &out, &errb); code != 0 || out.String() != "api.giga.chat\nngw.devices.sberbank.ru:9443\n" {
 		t.Fatalf("%d %q %q", code, out.String(), errb.String())
 	}
 	out.Reset()

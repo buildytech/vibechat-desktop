@@ -27,6 +27,8 @@ type fakeHost struct {
 	dropIn   bool
 	calls    []string
 	scripts  []string
+	names    string // stdout of egress:names
+	stdins   map[string][]byte
 }
 
 var markerRe = regexp.MustCompile(`^# vibechat-step:([a-z]+):([a-z]+)\n`)
@@ -62,6 +64,15 @@ func (f *fakeHost) Run(_ context.Context, script string, stdin []byte) (Result, 
 		f.n++
 		f.token = fmt.Sprintf("tok%dsecretvalue", f.n)
 		return Result{Stdout: []byte(f.token + "\n")}, nil
+	case "egress:names":
+		return Result{Stdout: []byte(f.names)}, nil
+	case "edition:apply":
+		if f.stdins == nil {
+			f.stdins = map[string][]byte{}
+		}
+		f.stdins[id] = stdin
+		f.done[id] = true
+		return Result{Stdout: []byte("edition t (private-server): wrote /var/lib/vibechat/contour.json\n")}, nil
 	case "verify:doctor", "verify:snapshot", "state:write":
 		return Result{}, nil
 	case "lockdown:check":
@@ -143,7 +154,7 @@ func TestRunTwiceIsIdempotent(t *testing.T) {
 		t.Fatalf("first run applied %v, want %v", got, want)
 	}
 	for _, s := range Steps {
-		if a.states[s] != Done {
+		if want := map[bool]string{true: Skipped, false: Done}[s == StepEdition]; a.states[s] != want {
 			t.Errorf("first run: %s %s", s, a.states[s])
 		}
 	}
@@ -445,6 +456,139 @@ func TestFirewallRules(t *testing.T) {
 	for _, want := range []string{`iifname { "ens3","eth0" } jump wan`, "tcp dport { 22,2222 } accept", "policy accept;", "ct state established,related accept", "\t\tdrop\n", "delete table inet vibechat_host"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("rules lack %q:\n%s", want, raw)
+		}
+	}
+}
+
+const testEdition = `{"schemaVersion":1,"edition":"ru-garage","profile":"private-server","contour":"ru","dataRegion":"ru","runtimes":["pi"],
+"providers":[{"id":"gigachat","keyEnv":"VIBECHAT_GIGACHAT_AUTH_KEY","gigachat":{"scope":"GIGACHAT_API_PERS"}},{"id":"cloudru","keyEnv":"VIBECHAT_CLOUDRU_KEY"}],"templates":["svelte"]}`
+
+// The Edition step: the keys reach the host on stdin only (never in a script), the egress step adds the contour's
+// provider hosts (host:port kept), and a second run with the same edition does nothing.
+func TestEditionStepKeysOnStdinAndHosts(t *testing.T) {
+	f := newFake(t)
+	f.names = "api2.cursor.sh\n# edition\napi.giga.chat\nngw.devices.sberbank.ru:9443\nfoundation-models.api.cloud.ru\n"
+	a := &app{}
+	c := cfg()
+	c.Edition = []byte(testEdition)
+	secret := "c2VjcmV0LWdpZ2FjaGF0LWtleQ=="
+	c.Keys = map[string]string{"VIBECHAT_GIGACHAT_AUTH_KEY": secret, "VIBECHAT_CLOUDRU_KEY": "cloudru-secret"}
+	if err := Run(context.Background(), c, a.hooks(f)); err != nil {
+		t.Fatal(err)
+	}
+	if a.states[StepEdition] != Done {
+		t.Fatalf("edition %s", a.states[StepEdition])
+	}
+	if got := string(f.stdins[StepEdition]); got != "VIBECHAT_CLOUDRU_KEY=cloudru-secret\nVIBECHAT_GIGACHAT_AUTH_KEY="+secret+"\n" {
+		t.Fatalf("stdin %q", got)
+	}
+	var egress string
+	for i, sc := range f.scripts {
+		if strings.Contains(sc, secret) || strings.Contains(sc, "cloudru-secret") {
+			t.Fatalf("a key is in the script of %s", f.calls[i])
+		}
+		if f.calls[i] == "egress:apply" {
+			egress = sc
+		}
+	}
+	for _, want := range []string{"\napi.giga.chat\n", "\nngw.devices.sberbank.ru:9443\n", "\nfoundation-models.api.cloud.ru\n"} {
+		if !strings.Contains(egress, want) {
+			t.Errorf("egress.domains lacks %q", want)
+		}
+	}
+	if strings.Count(egress, "api2.cursor.sh") != 1 {
+		t.Error("a default name is listed twice")
+	}
+	for _, l := range a.logs {
+		if strings.Contains(l, secret) {
+			t.Fatal("a key in the log")
+		}
+	}
+	f.calls = nil
+	if err := Run(context.Background(), c, a.hooks(f)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.applied(); len(got) != 0 {
+		t.Fatalf("second run applied %v", got)
+	}
+}
+
+func TestEditionInputIsChecked(t *testing.T) {
+	bad := map[string]Config{}
+	c := cfg()
+	c.Edition = []byte(testEdition)
+	c.Keys = map[string]string{"VIBECHAT_OTHER_KEY": "x"}
+	bad["foreign key name"] = c
+	c = cfg()
+	c.Edition = []byte(strings.Replace(testEdition, "private-server", "saas-ru", 1))
+	bad["saas"] = c
+	c = cfg()
+	c.Edition = []byte(testEdition)
+	c.Keys = map[string]string{"VIBECHAT_CLOUDRU_KEY": "a\nVIBECHAT_X_KEY=b"}
+	bad["two lines"] = c
+	c = cfg()
+	c.Keys = map[string]string{"VIBECHAT_CLOUDRU_KEY": "a"}
+	bad["keys without edition"] = c
+	for name, c := range bad {
+		f := newFake(t)
+		a := &app{}
+		var pe *Error
+		if err := Run(context.Background(), c, a.hooks(f)); !errors.As(err, &pe) || pe.Code != ProblemBadInput {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	info, err := ParseEdition([]byte(strings.Replace(testEdition, `"runtimes":["pi"]`, `"runtimes":["pi","cursor-sdk"]`, 1)))
+	if err != nil || strings.Join(info.KeyNames, ",") != "VIBECHAT_GIGACHAT_AUTH_KEY,VIBECHAT_CLOUDRU_KEY,CURSOR_API_KEY" {
+		t.Fatal(info, err)
+	}
+}
+
+// ApplyEdition on a server set up before: only the edition (forced), egress and verify steps; no package, token,
+// tunnel or lockdown step runs.
+func TestApplyEditionTouchesOnlyItsSteps(t *testing.T) {
+	f := newFake(t)
+	f.done[StepEdition] = true // the same edition is there: Apply edition still applies (new keys)
+	a := &app{}
+	c := Config{Edition: []byte(testEdition), Keys: map[string]string{"VIBECHAT_CLOUDRU_KEY": "k"}}
+	if err := ApplyEdition(context.Background(), c, a.hooks(f)); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.applied(), ","); got != "edition,egress" {
+		t.Fatalf("applied %s", got)
+	}
+	for _, call := range f.calls {
+		for _, no := range []string{"server:", "token:", "tunnel:", "lockdown:", "incus:", "container:", "preflight:"} {
+			if strings.HasPrefix(call, no) {
+				t.Fatalf("ApplyEdition ran %s", call)
+			}
+		}
+	}
+	// The wizard's state.json stays: an edition run records itself in edition-state.json.
+	records := 0
+	for i, call := range f.calls {
+		if strings.HasPrefix(call, "state:write") {
+			records++
+			if !strings.Contains(f.scripts[i], "F='edition-state.json'") {
+				t.Fatalf("ApplyEdition replaced the wizard's state.json:\n%s", f.scripts[i])
+			}
+		}
+	}
+	if records == 0 {
+		t.Fatal("ApplyEdition recorded nothing")
+	}
+	if err := ApplyEdition(context.Background(), Config{}, a.hooks(f)); err == nil {
+		t.Fatal("no edition accepted")
+	}
+}
+
+// The edition check compares the file the server writes (edition apply: trimmed, one newline), so an edition.json
+// without a final newline, or with extra space, is still the same edition after it is applied.
+func TestEditionCheckWantsTheWrittenFile(t *testing.T) {
+	body := strings.TrimSpace(testEdition)
+	for _, in := range []string{body, body + "\n", "\n" + body + "\n\n"} {
+		w := &wizard{cfg: Config{Edition: []byte(in)}}
+		if got := w.editionVars()["WANT"]; got != sha(body+"\n") {
+			t.Fatalf("%q: WANT %s", in, got)
 		}
 	}
 }

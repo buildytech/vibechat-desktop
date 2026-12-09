@@ -22,7 +22,7 @@ host. The setup wizard builds exactly that.
 
 On the start screen choose **Set up a new server** and enter the VPS address and the root password. The password lives
 only in memory for this run (zeroed afterwards), never in a file, the log or the webview. Over SSH (host key pinned on
-first use, strictly afterwards) the app runs ten steps. Each one is check → apply → check, so a second run skips what
+first use, strictly afterwards) the app runs eleven steps. Each one is check → apply → check, so a second run skips what
 is done (`/var/lib/vibechat-provision/state.json`):
 
 1. **connect**: root over SSH with the password; pin the host key.
@@ -38,22 +38,31 @@ is done (`/var/lib/vibechat-provision/state.json`):
    into `/opt/vibechat/go`; PostgreSQL for managed mode (`vibechat-server ensure-postgres`: Debian's PostgreSQL 17 on
    the container's localhost, the role `vibechat_admin` with CREATEDB and CREATEROLE and a random password stored in
    `/var/lib/vibechat/secrets/postgres-admin-url`, 0600, never shown).
-6. **egress**: the container's outbound allowlist ([below](#outbound-allowlist)).
-7. **token**: `vibechat-server token new` in the container. The token goes from stdout straight into the app's keychain;
+6. **edition** (optional): the start screen takes the configurator's `edition.json` and asks for the value of every
+   key it names (masked; `CURSOR_API_KEY` too when the edition runs the Cursor SDK). The host downloads the pinned Node
+   and Pi and pushes them in; `vibechat-server edition apply --keys-stdin` installs Pi, writes the contour and stores
+   the keys (0600, [edition.json](../reference/edition-json.md)). Keys travel on stdin only. Without an edition the
+   step is skipped and the server runs the Cursor contour.
+7. **egress**: the container's outbound allowlist ([below](#outbound-allowlist)), with the edition's provider hosts.
+8. **token**: `vibechat-server token new` in the container. The token goes from stdout straight into the app's keychain;
    it is never printed or logged.
-8. **tunnel**: the host user `vibechat-tunnel` (no login shell) with only the app key, restricted to
+9. **tunnel**: the host user `vibechat-tunnel` (no login shell) with only the app key, restricted to
    `restrict,port-forwarding,permitopen="127.0.0.1:18120",permitopen="127.0.0.1:18121"`.
-9. **verify**: `vibechat-server doctor`, a new SSH connection as `vibechat-tunnel` with the app key and the pin, hello
+10. **verify**: `vibechat-server doctor`, a new SSH connection as `vibechat-tunnel` with the app key and the pin, hello
    and ticket; snapshot `provisioned`.
-10. **lockdown**: a rollback timer is armed first (`systemd-run --on-active=5min`), then
+11. **lockdown**: a rollback timer is armed first (`systemd-run --on-active=5min`), then
     `/etc/ssh/sshd_config.d/00-vibechat.conf` turns off password login (`PasswordAuthentication no`,
     `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`). The app signs in with its admin key and
     checks that the password is refused; only then is the rollback stopped. Without that confirmation password login
     comes back by itself after 5 minutes.
 
 Before step 1 the wizard makes a separate ed25519 **admin key** for root, one per server, kept in an age vault on the PC
-([ADR 0006](../adr/0006-server-admin-key.md)). Settings → Server → Admin key can check or export it. After step 10 the
+([ADR 0006](../adr/0006-server-admin-key.md)). Settings → Server → Admin key can check or export it. After step 11 the
 root password no longer works, by design.
+
+**Apply an edition later.** Settings → Server → **Edition** applies an `edition.json` to the saved server: root with the
+admin key, then only the edition, egress and verify steps (no reinstall; projects, sites, the token and the tunnel stay;
+the server restarts once). Use it to switch a server to Pi with GigaChat or Cloud.ru, or to enter new keys.
 
 To raise the container's memory later (applies at once, no restart): `incus config set vibechat-owner limits.memory 3GiB`
 on the host.
@@ -109,7 +118,8 @@ TCP 443 to the IPv4 addresses of these names is allowed, plus DNS to the bridge'
 - Go: `proxy.golang.org`, `storage.googleapis.com`, `sum.golang.org`, `dl.google.com`;
 - Rust: `static.rust-lang.org`, `crates.io`, `index.crates.io`, `static.crates.io`.
 
-A Pi contour adds its provider hosts (`vibechat-server egress-domains` prints them). The host resolves the names every
+A Pi contour adds its provider hosts (`vibechat-server egress-domains` prints them; a `host:port` line opens that
+port for that host only, as GigaChat's OAuth on 9443). The host resolves the names every
 10 minutes (`vibechat-egress.timer`) and keeps the union with the previous run.
 
 Caveats: the rule is by IP, so another site on the same CDN address is reachable too; wildcard subdomains are not

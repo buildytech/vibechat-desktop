@@ -28,7 +28,7 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Desktop) != 16 || s.TunnelUser != "vibechat-tunnel" {
+	if len(s.Desktop) != 19 || s.TunnelUser != "vibechat-tunnel" {
 		t.Fatalf("desktop %v, tunnel user %q", s.Desktop, s.TunnelUser)
 	}
 	m, err := remote.New(remote.Options{DataDir: t.TempDir(), Creds: &remote.MemCreds{}, Prefix: s.Prefix})
@@ -37,16 +37,16 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	}
 	var keys []string
 	for _, r := range s.Desktop {
-		known := []string{m.DesktopPath(), m.ProvisionPath(), m.ArchivePath(), m.ReportPath(), m.AdminKeyPath(), m.AdminKeyCheckPath(), m.AdminKeyExportPath(), m.UpdatePath(), m.CapabilitiesPath(), m.ServersPath(), m.ServerModePath()}
+		known := []string{m.DesktopPath(), m.ProvisionPath(), m.ArchivePath(), m.ReportPath(), m.AdminKeyPath(), m.AdminKeyCheckPath(), m.AdminKeyExportPath(), m.UpdatePath(), m.CapabilitiesPath(), m.ServersPath(), m.ServerModePath(), m.EditionPath(), m.EditionParsePath()}
 		if p := s.Prefix + r.Path; !slices.Contains(known, p) {
 			t.Errorf("%s: remote answers %v", r.Key(), known)
 		}
 		keys = append(keys, r.Key())
 	}
 	slices.Sort(keys)
-	want := []string{"DELETE /desktop/connection", "GET /desktop/admin-key", "GET /desktop/capabilities", "GET /desktop/connection", "GET /desktop/provision",
+	want := []string{"DELETE /desktop/connection", "GET /desktop/admin-key", "GET /desktop/capabilities", "GET /desktop/connection", "GET /desktop/edition", "GET /desktop/provision",
 		"GET /desktop/servers", "GET /desktop/update", "POST /desktop/admin-key", "POST /desktop/admin-key/check", "POST /desktop/admin-key/export", "POST /desktop/archive",
-		"POST /desktop/provision", "POST /desktop/report", "POST /desktop/update", "PUT /desktop/connection", "PUT /desktop/servers/mode"}
+		"POST /desktop/edition", "POST /desktop/edition/parse", "POST /desktop/provision", "POST /desktop/report", "POST /desktop/update", "PUT /desktop/connection", "PUT /desktop/servers/mode"}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("routes %v", keys)
 	}
@@ -67,6 +67,14 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	}
 	if !reflect.DeepEqual(jsonFields(remote.AdminKey{}), s.DesktopAdminKey) || !reflect.DeepEqual(jsonFields(remote.AdminKeyExport{}), s.DesktopAdminKeyExport) {
 		t.Errorf("remote.AdminKey %v / AdminKeyExport %v, contract %v / %v", jsonFields(remote.AdminKey{}), jsonFields(remote.AdminKeyExport{}), s.DesktopAdminKey, s.DesktopAdminKeyExport)
+	}
+	if !reflect.DeepEqual(jsonFields(remote.EditionApply{}), s.DesktopEditionApply) || !reflect.DeepEqual(jsonFields(remote.EditionInfo{}), s.DesktopEditionInfo) ||
+		!reflect.DeepEqual(jsonFields(remote.EditionInput{}), s.DesktopEditionInput) {
+		t.Errorf("remote.EditionApply %v / EditionInfo %v / EditionInput %v, contract %v / %v / %v", jsonFields(remote.EditionApply{}), jsonFields(remote.EditionInfo{}),
+			jsonFields(remote.EditionInput{}), s.DesktopEditionApply, s.DesktopEditionInfo, s.DesktopEditionInput)
+	}
+	if !reflect.DeepEqual(provision.EditionSteps, s.EditionSteps) {
+		t.Errorf("provision.EditionSteps %v, contract %v", provision.EditionSteps, s.EditionSteps)
 	}
 	if !reflect.DeepEqual(jsonFields(remote.Update{}), s.DesktopUpdate) {
 		t.Errorf("remote.Update fields %v, contract %v", jsonFields(remote.Update{}), s.DesktopUpdate)

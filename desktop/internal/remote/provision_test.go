@@ -48,10 +48,10 @@ func waitProvision(t *testing.T, m *Manager) Provision {
 
 func TestProvisionInputIsChecked(t *testing.T) {
 	m, _, _ := provisionManager(t)
-	if p := m.Provision(); p.State != "idle" || len(p.Steps) != 10 || p.RollbackSeconds != 300 {
+	if p := m.Provision(); p.State != "idle" || len(p.Steps) != 11 || p.RollbackSeconds != 300 {
 		t.Fatalf("%+v", p)
 	}
-	for _, body := range []string{`{"address":"","password":"x"}`, `{"address":"bad host!","password":"x"}`, `{"address":"203.0.113.5","password":""}`} {
+	for _, body := range []string{`{"address":"","password":"x"}`, `{"address":"bad host!","password":"x"}`, `{"address":"203.0.113.5","password":""}`, `{"address":"203.0.113.5","password":"x","edition":"{}"}`, `{"address":"203.0.113.5","password":"x","keys":{"VIBECHAT_X_KEY":"k"}}`} {
 		code, p := post(t, m, body)
 		if code != 200 || p.State != "failed" || p.Problem == nil || p.Problem.Code != "bad_input" {
 			t.Errorf("%s: %d %+v", body, code, p)

@@ -26,7 +26,8 @@ Without a saved server, the window shows the start screen with two choices:
   (`vibechat-tunnel`) and the host token. The screen shows the lines that add the app's SSH key on the server; that
   key may only forward ports. The first connection pins the server's host key.
 - **Set up a new server**: the [setup wizard](server.md#option-a-the-setup-wizard). You enter a fresh VPS's address
-  and its root password once, and the app installs everything and connects.
+  and its root password once, and the app installs everything and connects. Optionally choose the configurator's
+  `edition.json` there and enter its keys: the server then runs that edition (for example Pi with GigaChat).
 
 With a saved server, the app reconnects at start ("Connecting…") and opens the server's Studio directly. If that fails,
 the start screen says why. **Disconnect** (Settings → Server) goes back to the start screen. **Forget server** also

@@ -61,6 +61,12 @@ type Seam struct {
 	DesktopServers         []string `json:"desktopServers"`
 	DesktopServer          []string `json:"desktopServer"`
 	DesktopServerModeInput []string `json:"desktopServerModeInput"`
+	// DesktopEditionApply / DesktopEditionInfo / DesktopEditionInput are Apply edition's progress, an edition's key
+	// names and its input (BUI-59, desktop/internal/remote/edition.go).
+	DesktopEditionApply []string `json:"desktopEditionApply"`
+	DesktopEditionInfo  []string `json:"desktopEditionInfo"`
+	DesktopEditionInput []string `json:"desktopEditionInput"`
+	EditionSteps        []string `json:"editionSteps"`
 }
 
 // SeamAuth are the session constants of the remote host (HOST_SESSION_PATH and friends).

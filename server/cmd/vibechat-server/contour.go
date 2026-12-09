@@ -34,7 +34,7 @@ func egressDomains(p paths, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "egress-domains:", err)
 		return 1
 	}
-	hosts, err := c.EgressHosts()
+	hosts, err := c.EgressTargets()
 	if err != nil {
 		fmt.Fprintln(stderr, "egress-domains:", err)
 		return 1
@@ -89,7 +89,7 @@ func contourChecks(p paths) []check {
 	} else {
 		cs = append(cs, ok("pi", in.Describe()+" at "+in.Dir+", node "+in.Node))
 	}
-	creds, _ := credentials.Load(credentials.Dirs()...)
+	creds, _ := credentials.Load(credentials.Dirs(p.data)...)
 	prov, _, err := c.BuildProvider(contour.Env{Getenv: creds.Getenv})
 	if err != nil {
 		return append(cs, bad("pi provider", err.Error()))

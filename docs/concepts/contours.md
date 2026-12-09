@@ -26,20 +26,26 @@ not list has no adapter: a Pi-only server starts no Cursor bridge and has no Cur
 
 ## Pi
 
-- Install: `go run ./server/cmd/fetch-pi -out <dir>` downloads and verifies the pinned package (sha512), then point
-  `contour.json` `pi.dir` (or `VIBECHAT_PI_DIR`) at it. Node comes from `pi.node`, `VIBECHAT_PI_NODE` or `PATH`.
+- Install: the desktop app's Edition step does it (`vibechat-server ensure-pi`: Node 22.24.0, sha256-pinned, into
+  `/opt/vibechat/node` and Pi into `/opt/vibechat/pi`, sha512-pinned). By hand: `go run ./server/cmd/fetch-pi -out <dir>`
+  and point `contour.json` `pi.dir` (or `VIBECHAT_PI_DIR`) at it. Node comes from `pi.node`, `VIBECHAT_PI_NODE` or `PATH`.
 - Providers are data. The presets are `yandex` (Yandex AI Studio) and `gigachat`. `"provider": "openai"` takes one block
   or a list of blocks for any OpenAI-compatible endpoint (Cloud.ru, OpenRouter, a vLLM gateway). The first block is
   the default and the model menu follows the list. Example:
   [`docs/contours/ru-cloudru-openrouter.json`](../contours/ru-cloudru-openrouter.json).
-- Keys live in credential files, one per key (`/etc/vibechat/credentials/VIBECHAT_<NAME>_KEY`, 0600, or systemd's
-  `$CREDENTIALS_DIRECTORY`), read once at start into the server's memory; never in its environment
+- Keys live in credential files, one per key (`<data>/secrets/credentials/VIBECHAT_<NAME>_KEY` written by
+  `edition apply`, `/etc/vibechat/credentials/`, or systemd's `$CREDENTIALS_DIRECTORY`; 0600), read once at start into
+  the server's memory; never in its environment
   ([hardening](../operations/hardening.md#pi-provider-keys-credential-files)). The gateway adds them to each upstream
   call; the agent never sees them.
 - `vibechat-server egress-domains` prints the provider hosts to add to the container's allowlist.
 - Pi lists only the providers whose key is set. Settings → Agents shows `provider_key_missing` otherwise.
 - Status of the providers: Cloud.ru (GigaChat-4) and OpenRouter (gpt-oss-120b) were run live with real Pi
-  (0.2.13). The Yandex and GigaChat presets are implemented and tested without real keys.
+  (0.2.13); Pi tool calls through Yandex AI Studio's OpenAI-compatible endpoint (DeepSeek V4.1 Flash) and xAI (Grok 4.20)
+  were verified on 2026-12-02. Sber GigaChat (0.2.46): a server with an edition reached the real OAuth endpoint
+  (`ngw.devices.sberbank.ru:9443`) and `api.giga.chat` over TLS with the built-in Russian Trusted Root CA through the
+  egress allowlist, and Pi listed its models; a full tool round-trip with an owner's authorization key is the step that
+  confirms the translator against the live API.
 
 ## Choosing
 

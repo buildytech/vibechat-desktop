@@ -42,7 +42,7 @@ func TestOpenAIBlockValidation(t *testing.T) {
 		"unknown compat":    {`{"runtime":"pi","provider":"openai","openai":{"id":"x","baseUrl":"https://h/v1","keyEnv":"VIBECHAT_X_KEY","compat":{"apiKey":"x"},` + m + `}}`, "compat key"},
 		"compat wrong type": {`{"runtime":"pi","provider":"openai","openai":{"id":"x","baseUrl":"https://h/v1","keyEnv":"VIBECHAT_X_KEY","compat":{"supportsStore":"yes"},` + m + `}}`, "true or false"},
 		"unknown field":     {`{"runtime":"pi","provider":"openai","openai":{"id":"x","baseUrl":"https://h/v1","keyEnv":"VIBECHAT_X_KEY","apiKey":"s",` + m + `}}`, "unknown field"},
-		"two providers":     {`{"runtime":"pi","provider":"openai","openai":{"id":"x","baseUrl":"https://h/v1","keyEnv":"VIBECHAT_X_KEY",` + m + `},"gigachat":{"scope":"GIGACHAT_API_PERS",` + m + `}}`, "one provider only"},
+		"two providers":     {`{"runtime":"pi","provider":"openai","openai":{"id":"x","baseUrl":"https://h/v1","keyEnv":"VIBECHAT_X_KEY",` + m + `},"gigachat":{"scope":"GIGACHAT_API_PERS",` + m + `}}`, "unique across the providers"},
 		"cursor with block": {`{"runtime":"cursor-sdk","openai":{"id":"x","baseUrl":"https://h/v1"}}`, "takes no provider"},
 	}
 	for name, c := range bad {

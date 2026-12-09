@@ -10,7 +10,7 @@ import (
 // settings.
 func TestDesktopRoutesAreNotTheServers(t *testing.T) {
 	s := pinnedSeam(t)
-	if len(s.Desktop) != 16 {
+	if len(s.Desktop) != 19 {
 		t.Fatalf("desktop routes %v", s.Desktop)
 	}
 	h := testHost(t, s)
