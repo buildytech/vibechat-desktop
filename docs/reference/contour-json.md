@@ -32,6 +32,7 @@ is parsed strictly: an unknown field is an error, and the agent stays off rather
 | `label` | display name |
 | `baseUrl` | the endpoint up to `/chat/completions`, for example `https://host/v1` |
 | `keyEnv` | the environment variable with the key, `VIBECHAT_<NAME>_KEY` |
+| `jurisdiction` | the provider's zone (`ru`, `eu`, `us`, `global`); the `ru` contour refuses any other than `ru`. Written by the providers editor ([ADR 0027](../adr/0027-pi-providers-editor.md)) |
 | `noKey` | `true` for a keyless endpoint (then no `keyEnv`) |
 | `auth` | `header` (default `Authorization`), `scheme` (default `Bearer`; `Api-Key`; `none` for the bare key) |
 | `headers` | fixed extra headers (no secrets) |

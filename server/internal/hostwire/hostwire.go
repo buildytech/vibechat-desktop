@@ -22,6 +22,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/contour"
 	"github.com/buildytech/vibechat-desktop/server/internal/host"
 	"github.com/buildytech/vibechat-desktop/server/internal/netpolicy"
+	"github.com/buildytech/vibechat-desktop/server/internal/providers"
 	"github.com/buildytech/vibechat-desktop/server/internal/secrets"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 )
@@ -65,6 +66,8 @@ type Config struct {
 	// ProviderEnv answers the Pi provider keys (credentials.Store.Getenv: read from files at start, never from the
 	// process environment); nil = os.Getenv.
 	ProviderEnv func(string) string
+	// Providers is Settings > Agents > Pi > Providers (ADR 0026); nil = off.
+	Providers *providers.Editor
 }
 
 // New builds the host seam with its store, the Cursor agent runner (bridge + mandatory SDK sandbox) and the
@@ -128,9 +131,10 @@ func New(seam host.Seam, c Config) (*host.Host, func(), error) {
 		AgentSettingsFile: settingsFile, Preview: c.Preview, ProjectsDir: c.ProjectsDir, WorktreesDir: filepath.Join(c.DataDir, "worktrees"), Log: logf,
 		InstanceID: c.InstanceID, PreviewPort: c.PreviewPort, Tickets: c.Tickets,
 		Diagnostics: c.Diagnostics, Updater: c.Updater, Bearer: c.Bearer, AdminKeyFile: adminKeyFile(c),
-		Managed: c.Managed,
-		Sites:   c.Sites,
-		Git:     c.Git,
+		Managed:   c.Managed,
+		Sites:     c.Sites,
+		Git:       c.Git,
+		Providers: c.Providers,
 	})
 	var once sync.Once
 	return h, func() {

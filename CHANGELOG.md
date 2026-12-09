@@ -3,6 +3,7 @@
 Release notes live in [`docs/releases`](docs/releases), one file per version; the GitHub release text is
 taken from them. Newest first.
 
+- [0.2.47](docs/releases/v0.2.47.md): Pi providers editor after install (Settings → Agents → Pi → Providers): GigaChat, Cloud.ru, OpenRouter, xAI, Custom; write-only keys, Test with model picks, egress offer, contour policy, Apply by restart.
 - [0.2.46](docs/releases/v0.2.46.md): Editions from the desktop app: an Edition step in the setup wizard and Settings → Server → Edition (Pi, Sber GigaChat or Cloud.ru, keys to 0600 secret storage, egress by port), no reinstall; Allow a blocked git provider in egress; Git accounts no longer stuck on Loading.
 - [0.2.45](docs/releases/v0.2.45.md): Headless sites (no embedded /admin, remote admin over /api/v1) built from the template's mode, with 409 guards before the build, and an admin panel switch for full sites.
 - [0.2.44](docs/releases/v0.2.44.md): Several servers in the desktop app: File → Add server / Switch server, one connection at a time, a token, host key pin and local port per server; on by default, a switch turns it off.

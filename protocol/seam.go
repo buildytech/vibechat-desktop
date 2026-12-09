@@ -67,6 +67,12 @@ type Seam struct {
 	DesktopEditionInfo  []string `json:"desktopEditionInfo"`
 	DesktopEditionInput []string `json:"desktopEditionInput"`
 	EditionSteps        []string `json:"editionSteps"`
+	// PiProviders* are Settings > Agents > Pi > Providers (ADR 0027, server/internal/providers).
+	PiProvidersState     []string `json:"piProvidersState"`
+	PiProvider           []string `json:"piProvider"`
+	PiProviderSave       []string `json:"piProviderSave"`
+	PiProviderTestInput  []string `json:"piProviderTestInput"`
+	PiProviderTestResult []string `json:"piProviderTestResult"`
 }
 
 // SeamAuth are the session constants of the remote host (HOST_SESSION_PATH and friends).

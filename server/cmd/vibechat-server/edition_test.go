@@ -182,3 +182,24 @@ func TestReadKeysRefusesOtherNames(t *testing.T) {
 		t.Fatal(k, err)
 	}
 }
+
+// A re-apply with --no-pi on a server where ensure-pi already ran keeps the installed Node and Pi in the contour.
+func TestEditionNoPiKeepsInstalledPi(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "edition.json")
+	_ = os.WriteFile(f, []byte(privateEdition), 0o600)
+	t.Setenv("VIBECHAT_CONTOUR_FILE", "")
+	root := filepath.Join(dir, "opt")
+	node, pdir := piDirs(root)
+	_ = os.MkdirAll(filepath.Dir(node), 0o755)
+	_ = os.WriteFile(node, []byte("#!/bin/sh\n"), 0o755)
+	_ = os.MkdirAll(pdir, 0o755)
+	var out, errb bytes.Buffer
+	if code := editionCmd(paths{data: dir}, []string{"apply", "--no-pi", "--pi-root", root, f}, strings.NewReader(""), &out, &errb); code != 0 {
+		t.Fatalf("apply: %d %s", code, errb.String())
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "contour.json"))
+	if !strings.Contains(string(raw), pdir) || !strings.Contains(string(raw), node) {
+		t.Fatalf("contour without the installed Pi: %s", raw)
+	}
+}

@@ -39,12 +39,18 @@ not list has no adapter: a Pi-only server starts no Cursor bridge and has no Cur
   ([hardening](../operations/hardening.md#pi-provider-keys-credential-files)). The gateway adds them to each upstream
   call; the agent never sees them.
 - `vibechat-server egress-domains` prints the provider hosts to add to the container's allowlist.
+- After install: Settings → Agents → Pi → **Providers** adds, edits or removes providers (GigaChat, Cloud.ru,
+  OpenRouter, xAI, Custom OpenAI-compatible), sets the default provider and model, and stores a key write-only in
+  the credential files. **Test** lists the provider's models; a host the egress allowlist blocks is offered for the
+  allowlist (desktop app, native confirmation); the contour's policy keeps a refused zone visible with its reason.
+  **Apply** restarts the server with the new set, no reinstall ([ADR 0027](../adr/0027-pi-providers-editor.md)).
 - Pi lists only the providers whose key is set. Settings → Agents shows `provider_key_missing` otherwise.
 - Status of the providers: Cloud.ru (GigaChat-4) and OpenRouter (gpt-oss-120b) were run live with real Pi
   (0.2.13); Pi tool calls through Yandex AI Studio's OpenAI-compatible endpoint (DeepSeek V4.1 Flash) and xAI (Grok 4.20)
   were verified on 2026-12-02. Sber GigaChat (0.2.46): a server with an edition reached the real OAuth endpoint
   (`ngw.devices.sberbank.ru:9443`) and `api.giga.chat` over TLS with the built-in Russian Trusted Root CA through the
-  egress allowlist, and Pi listed its models; a full tool round-trip with an owner's authorization key is the step that
+  egress allowlist, and Pi listed its models; the providers editor's Test reached the same OAuth after Allow in
+  egress (0.2.47, a dummy key refused); a full tool round-trip with an owner's authorization key is the step that
   confirms the translator against the live API.
 
 ## Choosing

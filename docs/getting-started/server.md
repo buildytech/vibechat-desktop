@@ -63,6 +63,8 @@ root password no longer works, by design.
 **Apply an edition later.** Settings → Server → **Edition** applies an `edition.json` to the saved server: root with the
 admin key, then only the edition, egress and verify steps (no reinstall; projects, sites, the token and the tunnel stay;
 the server restarts once). Use it to switch a server to Pi with GigaChat or Cloud.ru, or to enter new keys.
+To change only the Pi providers, use Settings → Agents → Pi → **Providers** instead: add GigaChat, Cloud.ru or another
+provider with its key, Test, pick the models, Save, then Apply (the server restarts; nothing is reinstalled).
 
 To raise the container's memory later (applies at once, no restart): `incus config set vibechat-owner limits.memory 3GiB`
 on the host.

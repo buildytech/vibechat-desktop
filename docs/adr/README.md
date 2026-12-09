@@ -30,6 +30,7 @@ Each record keeps the decision as it was taken; later changes are added as dated
 | [0024](0024-headless-sites.md) | Headless sites (remote admin) and the admin panel switch | accepted |
 | [0025](0025-edition-apply.md) | Apply an edition from the desktop app (wizard step, Settings → Server → Edition) | accepted |
 | [0026](0026-egress-allow.md) | Allow provider hosts in the container's egress from the UI (desktop app, native confirmation) | accepted |
+| [0027](0027-pi-providers-editor.md) | Pi providers editor after install (write-only keys, Test, policy, egress offer, apply by restart) | accepted |
 
 The Studio has its own records in [buildytech/studio](https://github.com/buildytech/studio/tree/main/docs/adr), and the
 templates in [buildytech/templates](https://github.com/buildytech/templates).

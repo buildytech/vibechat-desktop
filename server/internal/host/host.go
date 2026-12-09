@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/codingagent"
+	"github.com/buildytech/vibechat-desktop/server/internal/providers"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
 )
@@ -70,6 +71,8 @@ type Options struct {
 	Sites *SitesOptions
 	// Git is git accounts and repository binding (ADR 0021, vibechat-server); nil = off.
 	Git *GitOptions
+	// Providers is Settings > Agents > Pi > Providers (ADR 0026, vibechat-server); nil = the routes answer 404.
+	Providers *providers.Editor
 }
 
 // TicketIssuer is auth.TokenAuth's ticket side.
@@ -127,6 +130,7 @@ func New(opts Options) *Host {
 	}
 	h.registerAccount()
 	h.registerAgentSettings()
+	h.registerProviders()
 	h.registerProjects()
 	h.registerFiles()
 	h.registerAgent()

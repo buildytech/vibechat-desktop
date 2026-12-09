@@ -33,6 +33,7 @@ import (
 	"github.com/buildytech/vibechat-desktop/server/internal/hostwire"
 	"github.com/buildytech/vibechat-desktop/server/internal/isolate"
 	"github.com/buildytech/vibechat-desktop/server/internal/preview"
+	"github.com/buildytech/vibechat-desktop/server/internal/providers"
 	"github.com/buildytech/vibechat-desktop/server/internal/rustinstall"
 	"github.com/buildytech/vibechat-desktop/server/internal/sandbox"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
@@ -207,6 +208,10 @@ func splitHosts(v string) []string {
 	return out
 }
 
+// exitRestart is the exit code of a restart the server asked for (Apply of the providers): non-zero, so the unit's
+// Restart=on-failure starts it again; 75 is EX_TEMPFAIL.
+const exitRestart = 75
+
 func serve(p paths, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -311,12 +316,23 @@ func serve(p paths, args []string, stderr io.Writer) int {
 		return fail(fmt.Errorf("contour: %w", err))
 	}
 	log.Printf("contour: runtime %s%s", cont.RuntimeID(), map[bool]string{true: ", provider " + cont.Provider, false: ""}[cont.UsesPi()])
+	// Settings > Agents > Pi > Providers (ADR 0026): edits contour.json and the data folder's credentials; Apply ends
+	// this process with exitRestart so systemd (Restart=on-failure) starts it again with the saved contour.
+	restartc := make(chan struct{}, 1)
+	prov := providers.New(p.contourFile(), credentials.DataDir(p.data), creds, func(path string) error { return ownLikeData(p.data, path) },
+		func() {
+			select {
+			case restartc <- struct{}{}:
+			default:
+			}
+		})
 	h, closeHost, err := hostwire.New(seam, hostwire.Config{
 		DataDir: p.data, ProjectsDir: p.projects, Keys: keys, Preview: gw, Contour: cont,
 		InstanceID: id, PreviewPort: previewPort, Tickets: ta,
 		Diagnostics: newServerDiag(p, *listen, ring), Updater: newServerUpdate(p), Bearer: ta.Bearer,
 		Managed: managedOptions(p), ProviderEnv: creds.Getenv, Sites: sites,
-		Git: &host.GitOptions{Dir: filepath.Join(p.data, "git"), Key: strings.TrimSpace(creds.Getenv("VIBECHAT_GITVAULT_KEY"))},
+		Git:       &host.GitOptions{Dir: filepath.Join(p.data, "git"), Key: strings.TrimSpace(creds.Getenv("VIBECHAT_GITVAULT_KEY"))},
+		Providers: prov,
 	})
 	if err != nil {
 		return fail(err)
@@ -371,6 +387,9 @@ func serve(p paths, args []string, stderr io.Writer) int {
 	case err := <-errc:
 		log.Printf("vibechat-server: %v", err)
 		code = 1
+	case <-restartc:
+		log.Printf("vibechat-server: restarting to apply the saved providers (exit %d; systemd starts the server again)", exitRestart)
+		code = exitRestart
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

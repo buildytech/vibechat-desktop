@@ -19,7 +19,7 @@ sudo systemctl restart vibechat-server
 `apply`, idempotent:
 
 - with `pi` in `runtimes`, installs Node and Pi (`ensure-pi`; `--pi-from <dir>` takes the pinned tarballs from a
-  folder, `--no-pi` skips it, `--pi-root` moves it);
+  folder, `--no-pi` skips it (an already installed Node and Pi stay in the contour), `--pi-root` moves it);
 - writes the contour file (`VIBECHAT_CONTOUR_FILE` or `<data>/contour.json`; a changed one is kept as
   `contour.json.prev`) and `<data>/edition.json`;
 - `--keys-stdin` reads `NAME=value` lines and stores each key: `VIBECHAT_*_KEY` in

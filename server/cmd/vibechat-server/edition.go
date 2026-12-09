@@ -178,7 +178,9 @@ func contourOf(e edition, pi piPaths) ([]byte, error) {
 		Headers map[string]string `json:"headers,omitempty"`
 		Quirks  json.RawMessage   `json:"quirks,omitempty"`
 		Body    json.RawMessage   `json:"body,omitempty"`
-		Models  []model           `json:"models"`
+		// Jurisdiction: the Providers editor and the server's ru check read it from the contour.
+		Jurisdiction string  `json:"jurisdiction,omitempty"`
+		Models       []model `json:"models"`
 	}
 	type giga struct {
 		Scope   string  `json:"scope"`
@@ -208,7 +210,7 @@ func contourOf(e edition, pi piPaths) ([]byte, error) {
 				}
 				continue
 			}
-			bs = append(bs, block{ID: p.ID, Label: p.Label, BaseURL: p.BaseURL, KeyEnv: p.KeyEnv, Headers: p.Headers, Quirks: p.Quirks, Body: p.Body, Models: ms})
+			bs = append(bs, block{ID: p.ID, Label: p.Label, BaseURL: p.BaseURL, KeyEnv: p.KeyEnv, Headers: p.Headers, Quirks: p.Quirks, Body: p.Body, Jurisdiction: p.Jurisdiction, Models: ms})
 		}
 		if _, ok := out["provider"]; !ok {
 			out["provider"] = "openai"
@@ -263,8 +265,11 @@ func editionCmd(p paths, args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	usesPi := slices.Contains(e.Runtimes, "pi")
 	var pp piPaths
-	if usesPi && !*noPi {
+	if usesPi {
 		pp.node, pp.dir = piDirs(*piDir)
+		if *noPi && !piInstalled(pp) {
+			pp = piPaths{} // --no-pi and no Pi in the folder: the environment's (VIBECHAT_PI_DIR)
+		}
 	}
 	c, err := contourOf(e, pp)
 	if err != nil {
@@ -432,4 +437,13 @@ func keyEnvs(e edition) string {
 		return "none"
 	}
 	return strings.Join(ks, ", ")
+}
+
+// piInstalled: ensure-pi already put Node and Pi there (a re-apply with --no-pi keeps using them).
+func piInstalled(pp piPaths) bool {
+	if st, err := os.Stat(pp.node); err != nil || st.IsDir() {
+		return false
+	}
+	st, err := os.Stat(pp.dir)
+	return err == nil && st.IsDir()
 }

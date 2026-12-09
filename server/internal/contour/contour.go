@@ -96,8 +96,11 @@ type OpenAIConfig struct {
 	// Compat overrides single keys of Pi's models.json compat block (supportsDeveloperRole, maxTokensField, ...).
 	Compat map[string]any `json:"compat,omitempty"`
 	// CAFile is an extra CA bundle (PEM) for a provider behind a private or Russian trusted root.
-	CAFile string          `json:"caFile,omitempty"`
-	Models []pi.ModelEntry `json:"models"`
+	CAFile string `json:"caFile,omitempty"`
+	// Jurisdiction is where the provider processes requests (ru, eu, us, global; from the edition or the Providers
+	// editor). The ru contour refuses any other than ru; empty is not checked (files written before 0.2.47).
+	Jurisdiction string          `json:"jurisdiction,omitempty"`
+	Models       []pi.ModelEntry `json:"models"`
 }
 
 // AuthConfig is the credential header of an OpenAI-compatible provider.
@@ -333,6 +336,9 @@ func (c Config) validateOpenAI() error {
 			return fmt.Errorf("openai.id %q is listed twice", o.ID)
 		}
 		ids[o.ID] = true
+		if c.Contour == "ru" && o.Jurisdiction != "" && o.Jurisdiction != "ru" {
+			return fmt.Errorf("openai %s: jurisdiction %q is outside the ru contour (providers of the ru jurisdiction only)", o.ID, o.Jurisdiction)
+		}
 		for _, m := range o.Models {
 			if other, dup := models[m.ID]; dup {
 				return fmt.Errorf("model id %q is in both %s and %s: ids are unique across the providers", m.ID, other, o.ID)
