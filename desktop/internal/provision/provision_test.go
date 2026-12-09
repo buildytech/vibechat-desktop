@@ -40,7 +40,10 @@ func (f *fakeHost) Run(_ context.Context, script string, stdin []byte) (Result, 
 	if m == nil {
 		f.t.Fatalf("script without marker:\n%s", script)
 	}
-	if out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput(); err != nil {
+	// The script on stdin, as the SSH runner sends it: a command-line argument is re-parsed on Windows (Git Bash).
+	parse := exec.Command("bash", "-n")
+	parse.Stdin = strings.NewReader(script)
+	if out, err := parse.CombinedOutput(); err != nil {
 		f.t.Fatalf("%s:%s does not parse: %v\n%s\n%s", m[1], m[2], err, out, script)
 	}
 	id, phase := m[1], m[2]

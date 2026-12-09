@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -243,6 +244,9 @@ func (dnsRunner) Run(context.Context, string, []byte) (Result, error) {
 // firewallRules: without the Domain step's file the filter is the one the lockdown always wrote (existing servers'
 // lockdown check still passes); with it, one accept line for 80 and 443 after SSH.
 func TestFirewallWebPorts(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the firewall rules run on a Linux host (stub commands on PATH)")
+	}
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "ip"), []byte("#!/bin/bash\n[ \"$1\" = -4 ] && echo 'default via 192.0.2.1 dev eth0'\nexit 0\n"), 0o755)
 	_ = os.MkdirAll(filepath.Join(dir, "usr/sbin"), 0o755)
