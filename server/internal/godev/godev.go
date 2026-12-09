@@ -43,7 +43,13 @@ type Options struct {
 	Cache string        // the shared Go cache (the build lock)
 	Poll  time.Duration // change polling interval (default 1s)
 	Out   io.Writer     // build and site output
+	// Tags are passed to `go build` as -tags ("" = none). The host sets EnvTags for a headless Laravel Go starter
+	// (`headless,<preset>`, ADR 0024).
+	Tags string
 }
+
+// EnvTags is the environment variable the go-dev command reads Options.Tags from.
+const EnvTags = "VIBECHAT_GO_TAGS"
 
 const (
 	binDir  = ".vibechat/bin"
@@ -217,7 +223,11 @@ func (l *loop) build(ctx context.Context) (string, error) {
 		return err.Error(), err
 	}
 	next := filepath.Join(binDir, "site.next")
-	if err := run("go", "build", "-p", strconv.Itoa(buildProcs()), "-o", next, sitePackage(l.o.Dir)); err != nil {
+	args := []string{"go", "build", "-p", strconv.Itoa(buildProcs())}
+	if t := strings.TrimSpace(l.o.Tags); t != "" {
+		args = append(args, "-tags", t)
+	}
+	if err := run(append(args, "-o", next, sitePackage(l.o.Dir))...); err != nil {
 		return out.String(), err
 	}
 	if err := os.Rename(filepath.Join(l.o.Dir, next), filepath.Join(l.o.Dir, binDir, "site")); err != nil {
@@ -248,14 +258,28 @@ func PresetFor(dir string) string { return presetFor(dir) }
 
 func presetFor(dir string) string {
 	if raw, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
-		if m := envPresetRe.FindAllSubmatch(raw, -1); len(m) > 0 {
-			return string(m[len(m)-1][1])
+		if p := PresetInEnv(raw); p != "" {
+			return p
 		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "Makefile")); err == nil {
-		if m := presetRe.FindSubmatch(raw); m != nil {
-			return string(m[1])
-		}
+		return PresetInMakefile(raw)
+	}
+	return ""
+}
+
+// PresetInEnv is the last APP_PRESET of a .env file ("" = none).
+func PresetInEnv(raw []byte) string {
+	if m := envPresetRe.FindAllSubmatch(raw, -1); len(m) > 0 {
+		return string(m[len(m)-1][1])
+	}
+	return ""
+}
+
+// PresetInMakefile is the `PRESET ?= x` default of a Makefile ("" = none).
+func PresetInMakefile(raw []byte) string {
+	if m := presetRe.FindSubmatch(raw); m != nil {
+		return string(m[1])
 	}
 	return ""
 }

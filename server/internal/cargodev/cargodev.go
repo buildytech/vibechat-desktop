@@ -46,13 +46,21 @@ type Options struct {
 	// Features are passed to `cargo build` and `cargo run` as --features ("" = the crate's defaults). The host sets
 	// EnvFeatures for a managed Rust starter (its PostgreSQL driver is behind Cargo features).
 	Features string
+	// NoDefaultFeatures adds --no-default-features (a headless build names its preset in Features, ADR 0024).
+	NoDefaultFeatures bool
 }
+
+// EnvNoDefaultFeatures ("1") is the environment variable the cargo-dev command reads Options.NoDefaultFeatures from.
+const EnvNoDefaultFeatures = "VIBECHAT_CARGO_NO_DEFAULT_FEATURES"
 
 // EnvFeatures is the environment variable the cargo-dev command reads Options.Features from.
 const EnvFeatures = "VIBECHAT_CARGO_FEATURES"
 
 // cargoArgs is args with --features when the loop has features.
 func (l *loop) cargoArgs(args ...string) []string {
+	if l.o.NoDefaultFeatures {
+		args = append(args, "--no-default-features")
+	}
 	if f := strings.TrimSpace(l.o.Features); f != "" {
 		args = append(args, "--features", f)
 	}

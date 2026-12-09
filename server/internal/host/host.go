@@ -133,6 +133,7 @@ func New(opts Options) *Host {
 	h.registerPreview()
 	h.registerPreviewData()
 	h.registerNetwork()
+	h.registerSiteMode()
 	h.registerManaged()
 	h.registerDomains()
 	h.registerGit()

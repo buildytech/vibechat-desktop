@@ -167,6 +167,7 @@ func (s *Store) DeleteProject(id string) error {
 	s.st.Projects, s.st.Sessions = ps, ss
 	s.dropNetwork(id)
 	s.dropManaged(id)
+	s.dropSiteMode(id)
 	return s.save()
 }
 

@@ -36,11 +36,11 @@ func TestManagedRustStarterGetsTheCargoFeatures(t *testing.T) {
 	}
 
 	feat := cargodev.EnvFeatures + "=" + managedCargoFeatures
-	if env := managedToolEnv(rust, "postgres://u@h/p_1", "ru"); !slices.Contains(env, feat) || !slices.Contains(env, "BUILDY_MANAGED=1") ||
+	if env := managedToolEnv(siteBuild{cargo: rustManaged(rust)}, "postgres://u@h/p_1", "ru"); !slices.Contains(env, feat) || !slices.Contains(env, "BUILDY_MANAGED=1") ||
 		!slices.Contains(env, "BUILDY_LOCALE=ru") || !slices.Contains(env, "DB_CONNECTION=postgres") {
 		t.Fatalf("rust env: %v", env)
 	}
-	if env := managedToolEnv(goTpl, "postgres://u@h/p_1", ""); slices.ContainsFunc(env, func(s string) bool { return strings.HasPrefix(s, cargodev.EnvFeatures+"=") }) {
+	if env := managedToolEnv(siteBuild{cargo: rustManaged(goTpl)}, "postgres://u@h/p_1", ""); slices.ContainsFunc(env, func(s string) bool { return strings.HasPrefix(s, cargodev.EnvFeatures+"=") }) {
 		t.Fatalf("go env has cargo features: %v", env)
 	}
 }

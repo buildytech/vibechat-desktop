@@ -58,8 +58,12 @@ func (h *Host) siteBin(ctx context.Context, p store.Project) (string, error) {
 	if rustManaged(tpl) {
 		// The Rust starter: the debug build with the PostgreSQL features, the one cargo-dev runs (an up-to-date build
 		// is a no-op; the first one after a switch compiles the driver).
+		sb, err := h.siteBuildFor(p, tpl)
+		if err != nil {
+			return "", err
+		}
 		var out bytes.Buffer
-		argv := []string{"cargo", "build", "--bin", "site", "--features", managedCargoFeatures}
+		argv := append([]string{"cargo", "build", "--bin", "site"}, sb.cargoArgs(true)...)
 		if err := runProjectTool(ctx, p.Path, argv, toolSpec(tpl), func(string) {}, &out); err != nil {
 			return "", fmt.Errorf("cargo build: %v\n%s", err, lastLines(out.String(), 20))
 		}
@@ -72,8 +76,13 @@ func (h *Host) siteBin(ctx context.Context, p store.Project) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		return "", err
 	}
+	sb, err := h.siteBuildFor(p, tpl)
+	if err != nil {
+		return "", err
+	}
 	var out bytes.Buffer
-	if err := runProjectTool(ctx, p.Path, []string{"go", "build", "-o", managedBin, "."}, toolSpec(tpl), func(string) {}, &out); err != nil {
+	argv := append(append([]string{"go", "build"}, sb.goArgs()...), "-o", managedBin, ".")
+	if err := runProjectTool(ctx, p.Path, argv, toolSpec(tpl), func(string) {}, &out); err != nil {
 		return "", fmt.Errorf("go build: %v\n%s", err, lastLines(out.String(), 20))
 	}
 	return bin, nil
@@ -103,8 +112,12 @@ func (h *Host) siteCommandEnv(ctx context.Context, p store.Project, env []string
 	if err != nil {
 		return nil, err
 	}
+	sb, err := h.siteBuildFor(p, tpl)
+	if err != nil {
+		return nil, err
+	}
 	spec := toolSpec(tpl)
-	spec.Env = append(spec.Env, managedToolEnv(tpl, dsn, h.managedRecord(p.ID).Locale)...)
+	spec.Env = append(spec.Env, managedToolEnv(sb, dsn, h.managedRecord(p.ID).Locale)...)
 	// The preview starts with `dev --preset`; a console command gets the same preset (db:seed seeds that preset's demo).
 	if preset := godev.PresetFor(p.Path); preset != "" {
 		spec.Env = append(spec.Env, "APP_PRESET="+preset)

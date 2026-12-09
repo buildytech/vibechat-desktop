@@ -76,6 +76,14 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 		return
 	}
 	framework := im.Framework
+	// A headless site (ADR 0024) is managed over its API: refused before the build on a server without managed mode.
+	if im.Mode.Headless() {
+		if _, err := h.adminURL(); err != nil {
+			_ = wipeImportedFiles(p.Path)
+			WriteError(w, http.StatusConflict, "A headless site (\"mode\": \"headless\" in "+siteTemplateFile+") has no admin panel and is managed over its API: it needs managed mode on this server ("+err.Error()+")")
+			return
+		}
+	}
 	if im.Template.Tool == "cargo" {
 		if err := rustRoom(p.Path); err != nil {
 			_ = wipeImportedFiles(p.Path)
@@ -94,6 +102,10 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 		WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if err := h.opts.Store.PutSiteMode(p.ID, im.Mode); err != nil {
+		WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	h.resetSetup(p.ID)
 	limit := 10 * time.Minute
 	if im.Template.Tool == "cargo" {
@@ -104,6 +116,9 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 	pr := h.beginProgress(p.ID)
 	defer h.endProgress(p.ID, pr)
 	ctx = withProgress(ctx, pr)
+	if sb, err := h.siteBuildFor(p, im.Template); err == nil {
+		ctx = withSiteBuild(ctx, sb)
+	}
 	if err := InstallDeps(ctx, p.Path, im.Template, h.opts.Log); err != nil {
 		WriteError(w, http.StatusInternalServerError, "Imported, but installing dependencies failed: "+err.Error())
 		return
@@ -116,6 +131,7 @@ func (h *Host) importZip(w http.ResponseWriter, r *http.Request, prm Params) {
 		"layers":    im.Layers,
 		"project":   h.projectJSON(p),
 		"verify":    map[string]any{"ok": verifyErr == nil, "log": verifyLog},
+		"mode":      im.Mode.Mode,
 	}
 	if verifyErr != nil {
 		out["verify"].(map[string]any)["error"] = verifyErr.Error()
@@ -129,7 +145,9 @@ type Imported struct {
 	Files     int
 	Layers    map[string]int // core, data, code (importLayers)
 	Template  templates.Profile
-	adapter   importAdapter
+	// Mode is the site mode of the ZIP's buildy.template.json (full when it has none; ADR 0024).
+	Mode    store.SiteMode
+	adapter importAdapter
 }
 
 // Verify runs the adapter's check of the written project (after InstallDeps).
@@ -180,6 +198,10 @@ func ImportInto(ctx context.Context, dir string, raw []byte, template func(id st
 		}
 		return nil, err
 	}
+	mode, err := importMode(framework, in)
+	if err != nil {
+		return nil, err
+	}
 	// Recheck emptiness right before the write (another tab may have added a file).
 	if err := projectFileCount(dir); err != nil {
 		return nil, err
@@ -188,7 +210,7 @@ func ImportInto(ctx context.Context, dir string, raw []byte, template func(id st
 		_ = wipeImportedFiles(dir)
 		return nil, importFail(http.StatusInternalServerError, "Could not write the imported files: "+err.Error())
 	}
-	return &Imported{Framework: framework, Files: len(files), Layers: importLayers(in, ad, tpl), Template: tpl, adapter: ad}, nil
+	return &Imported{Framework: framework, Files: len(files), Layers: importLayers(in, ad, tpl), Template: tpl, Mode: mode, adapter: ad}, nil
 }
 
 func (h *Host) resetSetup(id string) {

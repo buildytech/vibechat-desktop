@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/buildytech/vibechat-desktop/server/internal/buildstate"
-	"github.com/buildytech/vibechat-desktop/server/internal/cargodev"
 	"github.com/buildytech/vibechat-desktop/server/internal/managed"
 	"github.com/buildytech/vibechat-desktop/server/internal/store"
 	"github.com/buildytech/vibechat-desktop/server/internal/templates"
@@ -172,14 +171,11 @@ func starterSupported(p store.Project, tpl templates.Profile) error {
 	return nil
 }
 
-// managedToolEnv is managedEnv plus what the project's runner needs on its database: the Cargo features of the Rust
-// starter's PostgreSQL driver (cargo-dev passes them to cargo build and cargo run).
-func managedToolEnv(tpl templates.Profile, dsn, locale string) []string {
-	env := managedEnv(dsn, locale)
-	if rustManaged(tpl) {
-		env = append(env, cargodev.EnvFeatures+"="+managedCargoFeatures)
-	}
-	return env
+// managedToolEnv is managedEnv plus what the project's runner needs on its database and for its mode (ADR 0024): the
+// Cargo features of the Rust starter's PostgreSQL driver and of a headless build, or the Go build tags (cargo-dev and
+// go-dev pass them to the build), and the site's mode settings (APP_PRESET, ADMIN_ENABLED).
+func managedToolEnv(sb siteBuild, dsn, locale string) []string {
+	return append(managedEnv(dsn, locale), sb.runnerEnv(true)...)
 }
 
 type managedCheck struct {
@@ -214,6 +210,12 @@ func (h *Host) managedAnswer(ctx context.Context, p store.Project) map[string]an
 		checks = append(checks, managedCheck{ID: "starter", Message: err.Error()})
 	} else {
 		checks = append(checks, managedCheck{ID: "starter", OK: true})
+		if _, err := h.siteBuildFor(p, tpl); err != nil {
+			checks = append(checks, managedCheck{ID: "mode", Message: err.Error()})
+		}
+	}
+	for k, v := range siteModeAnswer(h.opts.Store.SiteMode(p.ID)) {
+		out[k] = v
 	}
 	if rec.State != store.ManagedOn {
 		if info, err := os.Lstat(filepath.Join(p.Path, filepath.FromSlash(managedSQLite))); err != nil || !info.Mode().IsRegular() {
@@ -567,8 +569,12 @@ func (h *Host) migrateManaged(ctx context.Context, p store.Project, tpl template
 	if err != nil {
 		return err
 	}
+	sb, err := h.siteBuildFor(p, tpl)
+	if err != nil {
+		return err
+	}
 	spec := toolSpec(tpl)
-	spec.Env = append(spec.Env, managedToolEnv(tpl, dsn, "")...)
+	spec.Env = append(spec.Env, managedToolEnv(sb, dsn, "")...)
 	mctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	if err := runProjectTool(mctx, p.Path, []string{bin, "migrate", "--force"}, spec, quiet, &out); err != nil {
@@ -577,9 +583,19 @@ func (h *Host) migrateManaged(ctx context.Context, p store.Project, tpl template
 	return nil
 }
 
-// managedProfile is tpl with the project's database in the preview environment when it is managed.
+// managedProfile is tpl with the project's database in the preview environment when it is managed, and the build
+// flags and site settings of its mode (ADR 0024: headless, admin panel off). A headless project that cannot build
+// headless is refused here, before the preview builds anything.
 func (h *Host) managedProfile(p store.Project, tpl templates.Profile) (templates.Profile, error) {
+	sb, err := h.siteBuildFor(p, tpl)
+	if err != nil {
+		return tpl, err
+	}
 	if !h.managedOn(p.ID) {
+		if env := sb.runnerEnv(false); len(env) > 0 {
+			tpl.Env = append(append([]string{}, tpl.Env...), env...)
+		}
+		tpl.Build = withModeBuild(tpl, sb, false)
 		return tpl, nil
 	}
 	dsn, err := h.opts.Managed.Secrets.Get(p.ID)
@@ -587,11 +603,23 @@ func (h *Host) managedProfile(p store.Project, tpl templates.Profile) (templates
 		return tpl, errors.New("the project is managed but its database URL is missing on this server: roll back or switch again")
 	}
 	rec := h.managedRecord(p.ID)
-	tpl.Env = append(append([]string{}, tpl.Env...), managedToolEnv(tpl, dsn, rec.Locale)...)
-	if rustManaged(tpl) && len(tpl.Build) > 0 {
-		tpl.Build = append(append([]string{}, tpl.Build...), "--features", managedCargoFeatures)
-	}
+	tpl.Env = append(append([]string{}, tpl.Env...), managedToolEnv(sb, dsn, rec.Locale)...)
+	tpl.Build = withModeBuild(tpl, sb, true)
 	return tpl, nil
+}
+
+// withModeBuild is the template's build argv with the mode's flags (Cargo features, Go tags).
+func withModeBuild(tpl templates.Profile, sb siteBuild, managed bool) []string {
+	if len(tpl.Build) == 0 {
+		return tpl.Build
+	}
+	if rustManaged(tpl) {
+		return append(append([]string{}, tpl.Build...), sb.cargoArgs(managed)...)
+	}
+	if extra := sb.goArgs(); len(extra) > 0 && len(tpl.Build) > 1 && tpl.Build[0] == "go" && tpl.Build[1] == "build" {
+		return append(append([]string{"go", "build"}, extra...), tpl.Build[2:]...)
+	}
+	return tpl.Build
 }
 
 func (h *Host) rollbackManaged(w http.ResponseWriter, r *http.Request, prm Params) {

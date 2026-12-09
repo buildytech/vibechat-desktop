@@ -54,7 +54,7 @@ func goDev(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := godev.Run(ctx, godev.Options{Dir: dir, Port: *port, Cache: isolate.GoCache(), Out: stdout}); err != nil {
+	if err := godev.Run(ctx, godev.Options{Dir: dir, Port: *port, Cache: isolate.GoCache(), Out: stdout, Tags: os.Getenv(godev.EnvTags)}); err != nil {
 		fmt.Fprintln(stderr, "go-dev:", err)
 		return 1
 	}

@@ -17,8 +17,8 @@ PostgreSQL database. The site then serves a stable content API that other client
   | [fastygo/laravel-starter](https://github.com/fastygo/laravel-starter) (Go) | `fastygo-laravel-starter` | `internal/managed/managed.go` | `go-templ` (profile `go`) |
   | [fastyrusty/starter](https://github.com/fastyrusty/starter) (Rust) | `fastyrusty-starter` | `crates/managed/src/lib.rs` | `cargo` |
 
-  The check reads the `name` field, so renaming it in a fork turns managed mode off. Without a cluster the Studio
-  hides the feature (`available: false`).
+  The check looks at the adapter and the add-on file, not at the `name` field, so a site made from a starter (a
+  fork under another name) keeps managed mode. Without a cluster the Studio hides the feature (`available: false`).
 
 ## What switching on does
 
@@ -45,7 +45,7 @@ Any failure drops the new database and leaves the project on SQLite. **Rollback*
 | REST writes, media, revisions | yes | yes |
 | MCP endpoint `POST /mcp` (stateless; tools, scopes and presets from the shared contract [buildytech/mcp](https://github.com/buildytech/mcp)) | yes | yes |
 | Site graph `GET /api/v1/graph` | yes | yes |
-| Studio content editor | yes | not yet |
+| Studio content editor | yes | yes (checked live on 0.2.45) |
 | Dumps, import, restore, reset (Project settings → Managed mode → Data) | yes | host side has no Go-only check; not verified live on a Rust site |
 
 Token scopes: `entries:read|write`, `terms:read|write`, `comments:read|write`, `menus:read|write`,
@@ -94,4 +94,22 @@ worktree instead and shows the agent's changes as suggestions.
   the content and runs the starter's `db:seed` with the demo data. Both dump the current data first.
 - The SQLite **Reset preview data** action does not apply while a project is managed.
 
-Design: [ADR 0017](../adr/0017-managed-mode.md), [ADR 0018](../adr/0018-public-preview-gateway.md).
+## Headless sites and the admin panel
+
+A starter's `buildy.template.json` says `"mode": "full"` (the default when the field is missing) or `"headless"`.
+The host reads it at import and keeps it for the project.
+
+- **Headless** sites ship without the embedded `/admin`. The public site, `/media`, `/api/v1` and `/mcp` stay.
+  Administration is a separate remote admin app over `/api/v1` with a token (the owner's cabinet, future work); the
+  Studio editor works as before. The host builds Rust with `--no-default-features --features headless,<preset>` (plus
+  the PostgreSQL features once managed) and Go with `-tags headless,<preset>`. A headless site needs managed mode on
+  the server and the preset `corporate`, `blog` or `shop`. Otherwise the import, the preview, the switch and Publish
+  answer 409 before they build. Make a headless ZIP with the starter's `HEADLESS=1 scripts/export-preset.sh <preset>
+  <out>`, or set `"mode": "headless"` in a full repository. Switch it to PostgreSQL after the first preview, as any
+  managed site; until then it shows its demo content and cannot be edited.
+- **Full** sites can turn their panel off at run time: Project settings → Managed mode → **Admin panel**. While it is
+  off, the preview and the published site run with `ADMIN_ENABLED=false` and `/admin` answers 404. The running
+  processes restart with the setting; nothing is rebuilt. Studio shows a headless site as "headless (remote admin)",
+  read only.
+
+Design: [ADR 0017](../adr/0017-managed-mode.md), [ADR 0018](../adr/0018-public-preview-gateway.md), [ADR 0024](../adr/0024-headless-sites.md).

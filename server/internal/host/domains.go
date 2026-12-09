@@ -596,6 +596,9 @@ func (h *Host) publishBlocked(p store.Project, d store.Domain, hasDomain bool) s
 	if err := starterSupported(p, tpl); err != nil {
 		return "Publish supports the Laravel starters only: " + err.Error()
 	}
+	if _, err := h.siteBuildFor(p, tpl); err != nil {
+		return err.Error()
+	}
 	// Site variables (ADR 0022): the project's files here; the records are checked when Publish starts.
 	if names, err := h.macrosLeft(context.Background(), p, false); err == nil {
 		return macrosGate(names)
@@ -814,6 +817,10 @@ func (h *Host) publishProject(ctx context.Context, p store.Project, host string,
 	if err != nil || dsn == "" {
 		return fail("", errors.New("the project is managed but its database URL is missing on this server"))
 	}
+	sb, err := h.siteBuildFor(p, tpl)
+	if err != nil {
+		return fail("", err)
+	}
 	if err := excludeFromGit(p.Path, "/"+liveDir+"/"); err != nil {
 		h.opts.Log("publish: " + err.Error())
 	}
@@ -823,14 +830,16 @@ func (h *Host) publishProject(ctx context.Context, p store.Project, host string,
 	}
 	if build {
 		h.setRun(p.ID, "building", "Building the production version", "")
-		if err := h.buildRelease(ctx, p, tpl, bin); err != nil {
+		if err := h.buildRelease(ctx, p, tpl, sb, bin); err != nil {
 			return fail("build", err)
 		}
 	}
 	h.setRun(p.ID, "starting", "Starting the production site", "")
 	spec := toolSpec(tpl)
-	spec.Env = append(spec.Env, managedToolEnv(tpl, dsn, h.managedRecord(p.ID).Locale)...)
+	spec.Env = append(spec.Env, managedToolEnv(sb, dsn, h.managedRecord(p.ID).Locale)...)
 	spec.Env = append(spec.Env, productionEnv(host, p.Path)...)
+	// The mode's settings again after productionEnv (its APP_PRESET from the files must not win over a headless one).
+	spec.Env = append(spec.Env, sb.siteEnv()...)
 	err = h.opts.Sites.Live.Start(ctx, live.Spec{ID: p.ID, Dir: p.Path, Argv: []string{bin, "serve"}, Iso: spec, Host: host})
 	if err != nil {
 		return fail("start", err)
@@ -855,7 +864,7 @@ func productionEnv(host, dir string) []string {
 }
 
 // buildRelease builds the release binary into bin (through a temporary name, so the running site keeps its file).
-func (h *Host) buildRelease(ctx context.Context, p store.Project, tpl templates.Profile, bin string) error {
+func (h *Host) buildRelease(ctx context.Context, p store.Project, tpl templates.Profile, sb siteBuild, bin string) error {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		return err
 	}
@@ -867,7 +876,7 @@ func (h *Host) buildRelease(ctx context.Context, p store.Project, tpl templates.
 	spec := toolSpec(tpl)
 	if rustManaged(tpl) {
 		var buf bytes.Buffer
-		argv := []string{"cargo", "build", "--release", "--bin", "site", "--features", managedCargoFeatures}
+		argv := append([]string{"cargo", "build", "--release", "--bin", "site"}, sb.cargoArgs(true)...)
 		if err := runProjectTool(bctx, p.Path, argv, spec, quiet, &buf); err != nil {
 			return fmt.Errorf("cargo build --release: %v\n%s", err, lastLines(buf.String(), 20))
 		}
@@ -878,7 +887,7 @@ func (h *Host) buildRelease(ctx context.Context, p store.Project, tpl templates.
 		var buf bytes.Buffer
 		spec.Env = append(spec.Env, "CGO_ENABLED=0")
 		rel, _ := filepath.Rel(p.Path, next)
-		argv := []string{"go", "build", "-trimpath", "-o", filepath.ToSlash(rel), "."}
+		argv := append(append([]string{"go", "build"}, sb.goArgs()...), "-trimpath", "-o", filepath.ToSlash(rel), ".")
 		if err := runProjectTool(bctx, p.Path, argv, spec, quiet, &buf); err != nil {
 			return fmt.Errorf("go build: %v\n%s", err, lastLines(buf.String(), 20))
 		}

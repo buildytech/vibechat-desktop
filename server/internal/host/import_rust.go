@@ -80,7 +80,9 @@ func (rustAdapter) Verify(ctx context.Context, dir string, tpl templates.Profile
 		}
 		defer release()
 		progressOf(ctx).Phase("build")
-		return runProjectTool(ctx, dir, []string{"cargo", "build"}, toolSpec(tpl), log, &out)
+		// A headless import builds headless (ADR 0024), the build its preview runs.
+		argv := append([]string{"cargo", "build"}, siteBuildOf(ctx).cargoArgs(false)...)
+		return runProjectTool(ctx, dir, argv, toolSpec(tpl), log, &out)
 	}()
 	if err != nil {
 		return strings.TrimSpace(out.String()), err

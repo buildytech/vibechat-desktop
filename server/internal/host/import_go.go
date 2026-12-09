@@ -79,6 +79,7 @@ func (goAdapter) Verify(ctx context.Context, dir string, tpl templates.Profile, 
 		return "", err
 	}
 	var out bytes.Buffer
-	err := runProjectTool(ctx, dir, []string{"go", "build", "-o", ".vibechat/bin/site", "."}, toolSpec(tpl), log, &out)
+	argv := append(append([]string{"go", "build"}, siteBuildOf(ctx).goArgs()...), "-o", ".vibechat/bin/site", ".")
+	err := runProjectTool(ctx, dir, argv, toolSpec(tpl), log, &out)
 	return strings.TrimSpace(out.String()), err
 }
