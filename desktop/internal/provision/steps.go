@@ -145,7 +145,7 @@ func (w *wizard) steps() []step {
 		{id: StepPreflight, check: w.preflight},
 		{id: StepIncus, check: w.checkOf(StepIncus, incusCheck, nil), apply: w.applySubsOf(StepIncus, incusApply, nil)},
 		{id: StepContainer, check: w.checkOf(StepContainer, limitsSh+containerCheck, containerVars()), apply: w.applySubsOf(StepContainer, limitsSh+containerApply, containerVars())},
-		{id: StepServer, check: w.checkOf(StepServer, serverCheck, w.serverVars()), apply: w.applyOf(StepServer, serverApply, w.serverVars())},
+		{id: StepServer, check: w.releaseGate(w.checkOf(StepServer, fetchReleaseFile+serverCheck, w.serverVars())), apply: w.applyOf(StepServer, fetchReleaseFile+serverApply, w.serverVars())},
 		{id: StepEgress, check: w.checkOf(StepEgress, egressCheck, w.egressVars()), apply: w.applyOf(StepEgress, egressApply(w.egressFiles()), w.egressVars())},
 		{id: StepToken, check: w.tokenCheck, apply: w.tokenApply},
 		{id: StepTunnel, check: w.checkOf(StepTunnel, tunnelCheck, w.tunnelVars()), apply: w.applyOf(StepTunnel, tunnelApply, w.tunnelVars())},
@@ -318,12 +318,31 @@ func (w *wizard) serverVars() map[string]string {
 		"GO_URL": GoURL, "GO_SHA": GoSHA256, "GO_VERSION": GoVersion, "GO_DIR": GoDir}
 }
 
+// fetchReleaseFile downloads a release asset ($1) to $2. A 404 on a GitHub release download means the release of this
+// app's version is not published yet (the tag exists before the release job uploads the assets): say so instead of
+// curl's "exit 22". Other failures keep curl's own message.
+const fetchReleaseFile = `fetch_release_file() {
+  local code rc=0
+  code="$(curl -sSL --retry 3 -o "$2" -w '%{http_code}' "$1")" || rc=$?
+  if [ "$code" = 404 ] && [[ "$1" == https://github.com/*/releases/download/* ]]; then
+    local tag="${1#*/releases/download/}"; tag="${tag%%/*}"
+    echo "release $tag is not published yet (its files are not on GitHub); retry in a few minutes" >&2
+    exit 1
+  fi
+  if [ "$rc" -ne 0 ] || [[ ! "$code" =~ ^2 ]]; then
+    [ "$rc" -ne 0 ] || rc=22
+    echo "download failed (curl exit $rc, HTTP ${code:-000}): $1" >&2
+    exit "$rc"
+  fi
+}
+`
+
 const sumsLine = `awk '$2 ~ /^\*?vibechat-server-linux-amd64\.deb$/' "$work/SHA256SUMS"`
 
 const serverCheck = `
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$SUMS_URL"
+fetch_release_file "$SUMS_URL" "$work/SHA256SUMS"
 want="$(` + sumsLine + ` | awk '{print $1}')"
 [ -n "$want" ] || { echo "SHA256SUMS does not list vibechat-server-linux-amd64.deb" >&2; exit 1; }
 [ "$(cat "$STATE/server.sha256" 2>/dev/null)" = "$want" ] || exit 3
@@ -342,8 +361,8 @@ incus exec "$C" -- test -s /var/lib/vibechat/secrets/postgres-admin-url </dev/nu
 const serverApply = `
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$SUMS_URL"
-curl -fsSL --retry 3 -o "$work/vibechat-server-linux-amd64.deb" "$DEB_URL"
+fetch_release_file "$SUMS_URL" "$work/SHA256SUMS"
+fetch_release_file "$DEB_URL" "$work/vibechat-server-linux-amd64.deb"
 ` + sumsLine + ` > "$work/want"
 [ -s "$work/want" ] || { echo "SHA256SUMS does not list vibechat-server-linux-amd64.deb" >&2; exit 1; }
 (cd "$work" && sha256sum -c --strict --quiet want) || { echo "the server package does not match SHA256SUMS" >&2; exit 1; }

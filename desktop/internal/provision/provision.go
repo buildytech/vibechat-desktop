@@ -197,10 +197,11 @@ type step struct {
 }
 
 type wizard struct {
-	cfg  Config
-	h    Hooks
-	r    Runner
-	done map[string]string // step → time, for state.json
+	releaseAPI string // tests: a fake GitHub API; "" = https://api.github.com
+	cfg        Config
+	h          Hooks
+	r          Runner
+	done       map[string]string // step → time, for state.json
 }
 
 func (w *wizard) finished(ctx context.Context, id string) {
