@@ -130,6 +130,18 @@ func keysStdin(keys map[string]string) []byte {
 	return []byte(b.String())
 }
 
+// givenKeyNames are the key names of the edition that got a value in this run, in the edition's order. A key left
+// empty is skipped: the server names it as not set yet and Pi lists only the providers whose key is stored.
+func givenKeyNames(info EditionInfo, keys map[string]string) []string {
+	var out []string
+	for _, n := range info.KeyNames {
+		if strings.TrimSpace(keys[n]) != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func (w *wizard) editionVars() map[string]string {
 	info, _ := ParseEdition(w.cfg.Edition)
 	pi := "0"
@@ -139,11 +151,11 @@ func (w *wizard) editionVars() map[string]string {
 	return map[string]string{
 		// WANT is the file the server writes: the edition without surrounding space and one newline.
 		"EDITION": string(w.cfg.Edition), "WANT": sha(strings.TrimSpace(string(w.cfg.Edition)) + "\n"), "PI": pi,
-		"NODE_URL": NodeURL, "PI_URL": PiURL, "NAMES": strings.Join(info.KeyNames, " "),
+		"NODE_URL": NodeURL, "PI_URL": PiURL, "NAMES": strings.Join(givenKeyNames(info, w.cfg.Keys), " "),
 	}
 }
 
-// editionCheck: the same edition is applied, Pi is installed for it and every key it names is stored.
+// editionCheck: the same edition is applied, Pi is installed for it and every key given in this run is stored.
 const editionCheck = `
 D=/var/lib/vibechat
 ct() { incus exec "$C" -- "$@" </dev/null; }

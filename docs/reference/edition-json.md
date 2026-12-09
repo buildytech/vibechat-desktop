@@ -7,7 +7,8 @@ reads (`server/cmd/vibechat-server/edition.go`).
 
 The desktop app applies an edition for you: the setup wizard's **Edition** step on a new server, and
 Settings → Server → **Edition** on a server it set up before (root with the admin key; projects, sites and data stay).
-It asks for the value of every key the edition names, sends them to the server on stdin only, opens the provider
+It shows a masked field for every key the edition names (a key left empty is skipped: that provider stays without a
+key until you add it in Settings → Agents → Pi → Providers), sends them to the server on stdin only, opens the provider
 hosts in the egress allowlist and runs `doctor`. By hand, in the container:
 
 ```sh

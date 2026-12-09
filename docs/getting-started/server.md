@@ -39,7 +39,7 @@ is done (`/var/lib/vibechat-provision/state.json`):
    the container's localhost, the role `vibechat_admin` with CREATEDB and CREATEROLE and a random password stored in
    `/var/lib/vibechat/secrets/postgres-admin-url`, 0600, never shown).
 6. **edition** (optional): the start screen takes the configurator's `edition.json` and asks for the value of every
-   key it names (masked; `CURSOR_API_KEY` too when the edition runs the Cursor SDK). The host downloads the pinned Node
+   key it names (masked and optional: an empty key is skipped; `CURSOR_API_KEY` too when the edition runs the Cursor SDK). The host downloads the pinned Node
    and Pi and pushes them in; `vibechat-server edition apply --keys-stdin` installs Pi, writes the contour and stores
    the keys (0600, [edition.json](../reference/edition-json.md)). Keys travel on stdin only. Without an edition the
    step is skipped and the server runs the Cursor contour.

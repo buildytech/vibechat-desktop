@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -329,7 +330,8 @@ func keyScrubbers(keys map[string]string) []func() []byte {
 	return out
 }
 
-// checkEditionKeys: an edition, when given, parses and every key it names has a value.
+// checkEditionKeys: an edition, when given, parses; a key may be left empty (skipped: the server says which keys are
+// not set yet), but a value must belong to a key of the edition.
 func checkEditionKeys(edition string, keys map[string]string) error {
 	if strings.TrimSpace(edition) == "" {
 		if len(keys) > 0 {
@@ -341,9 +343,9 @@ func checkEditionKeys(edition string, keys map[string]string) error {
 	if err != nil {
 		return err
 	}
-	for _, n := range info.KeyNames {
-		if strings.TrimSpace(keys[n]) == "" {
-			return fmt.Errorf("enter the value of %s", n)
+	for n := range keys {
+		if !slices.Contains(info.KeyNames, n) {
+			return fmt.Errorf("%s is not a key of this edition", n)
 		}
 	}
 	return nil

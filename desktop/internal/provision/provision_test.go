@@ -595,3 +595,23 @@ func TestEditionCheckWantsTheWrittenFile(t *testing.T) {
 		}
 	}
 }
+
+// A key left empty is skipped: the edition check wants only the keys that were given in this run.
+func TestEditionCheckWantsOnlyGivenKeys(t *testing.T) {
+	info, err := ParseEdition([]byte(testEdition))
+	if err != nil || len(info.KeyNames) == 0 {
+		t.Fatalf("%v %v", info, err)
+	}
+	w := &wizard{cfg: Config{Edition: []byte(testEdition), Keys: map[string]string{}}}
+	if got := w.editionVars()["NAMES"]; got != "" {
+		t.Fatalf("no keys given: NAMES %q", got)
+	}
+	w.cfg.Keys[info.KeyNames[0]] = " value "
+	if got := w.editionVars()["NAMES"]; got != info.KeyNames[0] {
+		t.Fatalf("one key given: NAMES %q", got)
+	}
+	w.cfg.Keys[info.KeyNames[0]] = "  "
+	if got := w.editionVars()["NAMES"]; got != "" {
+		t.Fatalf("blank key: NAMES %q", got)
+	}
+}
