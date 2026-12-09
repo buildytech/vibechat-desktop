@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,7 +26,7 @@ type fakeHost struct {
 
 func newFakeHost(t *testing.T, token string) *fakeHost {
 	t.Helper()
-	preview := freePort(t)
+	preview := quietPort(t)
 	previewS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(token)) }))
 	t.Cleanup(previewS.Close)
 	api := fakeServerWithToken(t, token, 1, preview, false)
@@ -34,6 +35,23 @@ func newFakeHost(t *testing.T, token string) *fakeHost {
 		"127.0.0.1:" + strconv.Itoa(preview): strings.TrimPrefix(previewS.URL, "http://"),
 	})
 	return &fakeHost{sshd: sshd, token: token, preview: preview}
+}
+
+// quietPort is a free port below the ephemeral range (20000-29999): no later listen on port 0 (a test server, a window
+// port) can be given it before the app forwards it, as a server's fixed preview port.
+func quietPort(t *testing.T) int {
+	t.Helper()
+	for range 200 {
+		p := 20000 + mrand.IntN(10000)
+		ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p))
+		if err != nil {
+			continue
+		}
+		_ = ln.Close()
+		return p
+	}
+	t.Fatal("no free port in 20000-29999")
+	return 0
 }
 
 func listening(port int) bool {
