@@ -157,7 +157,7 @@ func (h *Host) addGitAccount(w http.ResponseWriter, r *http.Request, _ Params) {
 	defer cancel()
 	id, err := prov.Whoami(ctx, token)
 	if err != nil {
-		WriteError(w, http.StatusBadRequest, "The token was not saved: "+err.Error())
+		writeProviderError(w, http.StatusBadRequest, "The token was not saved: "+err.Error(), prov, err)
 		return
 	}
 	a := gitacct.Account{ID: gitacct.NewID(), Provider: prov.Kind, BaseURL: prov.BaseURL, CreatedAt: time.Now().UTC()}
@@ -205,7 +205,9 @@ func (h *Host) checkGitAccount(w http.ResponseWriter, r *http.Request, prm Param
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
+	var checkErr error
 	if id, err := prov.Whoami(ctx, token); err != nil {
+		checkErr = err
 		a.CheckedAt, a.CheckErr = time.Now().UTC(), err.Error()
 	} else {
 		applyIdentity(&a, id)
@@ -216,6 +218,7 @@ func (h *Host) checkGitAccount(w http.ResponseWriter, r *http.Request, prm Param
 	}
 	out := h.gitAccountsAnswer()
 	out["account"] = a.Public()
+	addEgressNeed(out, prov, checkErr)
 	WriteJSON(w, http.StatusOK, out)
 }
 
@@ -263,7 +266,7 @@ func (h *Host) gitRepos(w http.ResponseWriter, r *http.Request, prm Params) {
 	defer cancel()
 	repos, err := prov.Repos(ctx, token)
 	if err != nil {
-		WriteError(w, http.StatusBadGateway, err.Error())
+		writeProviderError(w, http.StatusBadGateway, err.Error(), prov, err)
 		return
 	}
 	if repos == nil {
@@ -293,7 +296,7 @@ func (h *Host) createGitRepo(w http.ResponseWriter, r *http.Request, prm Params)
 	defer cancel()
 	repo, err := prov.CreateRepo(ctx, token, strings.TrimSpace(body.Name), private)
 	if err != nil {
-		WriteError(w, http.StatusBadGateway, err.Error())
+		writeProviderError(w, http.StatusBadGateway, err.Error(), prov, err)
 		return
 	}
 	h.logf("git: repository %s created on %s", repo.FullName, prov.Label())
@@ -575,7 +578,7 @@ func (h *Host) gitPrep(w http.ResponseWriter, p store.Project, what string) (git
 }
 
 // gitFail records and writes a failed action. Divergence and refusals are 409, everything else 502.
-func (h *Host) gitFail(w http.ResponseWriter, p store.Project, action string, err error) {
+func (h *Host) gitFail(w http.ResponseWriter, p store.Project, prov *gitacct.Provider, action string, err error) {
 	msg := err.Error()
 	_ = h.updateBinding(p.ID, func(b *gitBinding) bool {
 		b.LastAction, b.LastAt, b.LastError = action, time.Now().UTC(), msg
@@ -588,7 +591,9 @@ func (h *Host) gitFail(w http.ResponseWriter, p store.Project, action string, er
 			code = http.StatusConflict
 		}
 	}
-	WriteError(w, code, msg)
+	out := map[string]any{"error": msg}
+	addEgressNeed(out, prov, err)
+	WriteJSON(w, code, out)
 }
 
 func (h *Host) gitDone(p store.Project, action, synced string) {
@@ -634,7 +639,7 @@ func (h *Host) pushGit(w http.ResponseWriter, r *http.Request, prm Params) {
 	res, err := gitsync.Push(ctx, p.Path, rem, b.Branch, b.Synced, msg, author)
 	h.gitUnlock(p.ID)
 	if err != nil {
-		h.gitFail(w, p, "push", err)
+		h.gitFail(w, p, prov, "push", err)
 		return
 	}
 	h.gitDone(p, "push", res.SHA)
@@ -670,7 +675,7 @@ func (h *Host) pullGit(w http.ResponseWriter, r *http.Request, prm Params) {
 	res, err := h.doPull(p, b, rem, prov)
 	h.gitUnlock(p.ID)
 	if err != nil {
-		h.gitFail(w, p, "pull", err)
+		h.gitFail(w, p, prov, "pull", err)
 		return
 	}
 	h.gitDone(p, "pull", res.SHA)
@@ -703,7 +708,7 @@ func (h *Host) deployGit(w http.ResponseWriter, r *http.Request, prm Params) {
 	res, err := h.doPull(p, b, rem, prov)
 	h.gitUnlock(p.ID)
 	if err != nil {
-		h.gitFail(w, p, "deploy", fmt.Errorf("pull before deploy: %w", err))
+		h.gitFail(w, p, prov, "deploy", fmt.Errorf("pull before deploy: %w", err))
 		return
 	}
 	h.gitDone(p, "deploy", res.SHA)

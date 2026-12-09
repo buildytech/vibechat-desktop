@@ -196,7 +196,7 @@ func (p *Provider) call(ctx context.Context, token, method, path string, body an
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return nil, 0, fmt.Errorf("%s is not reachable: %v", p.Label(), err)
+		return nil, 0, fmt.Errorf("%s is not reachable: %w", p.Label(), err)
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))

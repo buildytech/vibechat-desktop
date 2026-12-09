@@ -28,7 +28,7 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Desktop) != 19 || s.TunnelUser != "vibechat-tunnel" {
+	if len(s.Desktop) != 21 || s.TunnelUser != "vibechat-tunnel" {
 		t.Fatalf("desktop %v, tunnel user %q", s.Desktop, s.TunnelUser)
 	}
 	m, err := remote.New(remote.Options{DataDir: t.TempDir(), Creds: &remote.MemCreds{}, Prefix: s.Prefix})
@@ -37,16 +37,16 @@ func TestDesktopRoutesMatchTheContract(t *testing.T) {
 	}
 	var keys []string
 	for _, r := range s.Desktop {
-		known := []string{m.DesktopPath(), m.ProvisionPath(), m.ArchivePath(), m.ReportPath(), m.AdminKeyPath(), m.AdminKeyCheckPath(), m.AdminKeyExportPath(), m.UpdatePath(), m.CapabilitiesPath(), m.ServersPath(), m.ServerModePath(), m.EditionPath(), m.EditionParsePath()}
+		known := []string{m.DesktopPath(), m.ProvisionPath(), m.ArchivePath(), m.ReportPath(), m.AdminKeyPath(), m.AdminKeyCheckPath(), m.AdminKeyExportPath(), m.UpdatePath(), m.CapabilitiesPath(), m.ServersPath(), m.ServerModePath(), m.EditionPath(), m.EditionParsePath(), m.EgressPath()}
 		if p := s.Prefix + r.Path; !slices.Contains(known, p) {
 			t.Errorf("%s: remote answers %v", r.Key(), known)
 		}
 		keys = append(keys, r.Key())
 	}
 	slices.Sort(keys)
-	want := []string{"DELETE /desktop/connection", "GET /desktop/admin-key", "GET /desktop/capabilities", "GET /desktop/connection", "GET /desktop/edition", "GET /desktop/provision",
+	want := []string{"DELETE /desktop/connection", "GET /desktop/admin-key", "GET /desktop/capabilities", "GET /desktop/connection", "GET /desktop/edition", "GET /desktop/egress", "GET /desktop/provision",
 		"GET /desktop/servers", "GET /desktop/update", "POST /desktop/admin-key", "POST /desktop/admin-key/check", "POST /desktop/admin-key/export", "POST /desktop/archive",
-		"POST /desktop/edition", "POST /desktop/edition/parse", "POST /desktop/provision", "POST /desktop/report", "POST /desktop/update", "PUT /desktop/connection", "PUT /desktop/servers/mode"}
+		"POST /desktop/edition", "POST /desktop/edition/parse", "POST /desktop/egress", "POST /desktop/provision", "POST /desktop/report", "POST /desktop/update", "PUT /desktop/connection", "PUT /desktop/servers/mode"}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("routes %v", keys)
 	}

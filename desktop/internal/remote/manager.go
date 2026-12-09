@@ -642,6 +642,10 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 			m.serveEdition(w, r)
 			return
 		}
+		if r.URL.Path == m.EgressPath() {
+			m.serveEgress(w, r)
+			return
+		}
 		if m.isUpdatePath(r.URL.Path) || r.URL.Path == m.ReportPath() {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "connect to the server first"})
 			return
@@ -658,7 +662,7 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add, switch or forget servers from the app's start screen (File → Switch server)"})
 		return true
 	}
-	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.CapabilitiesPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) && !m.isEditionPath(r.URL.Path) {
+	if r.URL.Path != m.DesktopPath() && r.URL.Path != m.CapabilitiesPath() && r.URL.Path != m.ArchivePath() && r.URL.Path != m.ReportPath() && !m.isAdminKeyPath(r.URL.Path) && !m.isUpdatePath(r.URL.Path) && !m.isEditionPath(r.URL.Path) && r.URL.Path != m.EgressPath() {
 		return false
 	}
 	m.mu.Lock()
@@ -687,6 +691,9 @@ func (m *Manager) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	case m.isEditionPath(r.URL.Path):
 		m.serveEdition(w, r)
+		return true
+	case r.URL.Path == m.EgressPath():
+		m.serveEgress(w, r)
 		return true
 	case m.isUpdatePath(r.URL.Path):
 		m.serveUpdate(w, r)
