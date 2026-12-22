@@ -250,7 +250,18 @@ case "$code" in 2??) exit 0 ;; esac
 exit 3
 `
 
-// upgradeTokenApply prints the output of factory-server token new on stdout and nothing else.
+// upgradeTokenApply issues a token, restarts factory-server so it loads the token,
+// waits for hello, then prints the token new output on stdout and nothing else.
 const upgradeTokenApply = upgradeHelpers + `
-run_target runuser -u factory -- env FACTORY_DATA_DIR=/var/lib/factory factory-server token new --label desktop 2>/dev/null
+out="$(run_target runuser -u factory -- env FACTORY_DATA_DIR=/var/lib/factory factory-server token new --label desktop 2>/dev/null)" || exit 1
+# factory-server loads tokens.json only at startup, so restart it to pick up the new token.
+run_target systemctl restart factory-server.service >/dev/null 2>&1 || { echo "failed to restart factory-server after issuing a token" >&2; exit 1; }
+ok=0
+for _ in $(seq 1 100); do
+  if run_target curl -fsS -o /dev/null http://127.0.0.1:18120/v1/host/hello >/dev/null 2>&1; then ok=1; break; fi
+  sleep 0.3
+done
+[ "$ok" = 1 ] || { echo "factory-server does not answer on 127.0.0.1:18120/v1/host/hello after token restart" >&2; exit 1; }
+printf '%s
+' "$out"
 `

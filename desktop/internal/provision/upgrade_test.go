@@ -139,3 +139,21 @@ func TestUpgradeSkipsTokenWhenValid(t *testing.T) {
 		t.Fatalf("token step state = %q, want %q", states[StepToken], Skipped)
 	}
 }
+
+func TestUpgradeTokenApplyRestartsAfterTokenNew(t *testing.T) {
+	s := upgradeTokenApply
+	iNew := strings.Index(s, "factory-server token new --label desktop")
+	iRestart := strings.Index(s, "systemctl restart factory-server.service >/dev/null 2>&1")
+	iHello := strings.Index(s, "http://127.0.0.1:18120/v1/host/hello >/dev/null 2>&1")
+	iPrint := strings.LastIndex(s, "printf")
+	if iNew < 0 || iRestart < 0 || iHello < 0 || iPrint < 0 {
+		t.Fatalf("token apply script missing steps: new=%d restart=%d hello=%d print=%d", iNew, iRestart, iHello, iPrint)
+	}
+	if !(iNew < iRestart && iRestart < iHello && iHello < iPrint) {
+		t.Fatalf("wrong order: new=%d restart=%d hello=%d print=%d", iNew, iRestart, iHello, iPrint)
+	}
+	tok, err := ParseTokenOutput("id=tok_1 label=desktop scopes=*\ntoken=fsec_new_token\n")
+	if err != nil || tok != "fsec_new_token" {
+		t.Fatalf("ParseTokenOutput = %q, %v", tok, err)
+	}
+}

@@ -3,6 +3,7 @@
 Release notes live in [`docs/releases`](docs/releases), one file per version; the GitHub release text is
 taken from them. Newest first.
 
+- [0.3.2](docs/releases/v0.3.2.md): The SSH server upgrade restarts `factory-server` after issuing the host token and waits for `/v1/host/hello`, fixing `401` on the first connect; stale connection error banners are hidden while an upgrade runs; `third_party/studio` updated to `188c3967`.
 - [0.3.1](docs/releases/v0.3.1.md): Legacy `vibechat-server` detection on port `18120` (`/runtime/v1/host/hello` probe), in-place SSH server upgrade directly from the start window (`/v1/desktop/upgrade`, stops legacy `vibechat-server.service`, installs latest `buildytech/factory` release, refreshes host token), and `third_party/studio` updated to `800a8a7a`.
 - [0.3.0](docs/releases/v0.3.0.md): Thin desktop client over the `buildytech/factory` Execution Plane (`/v1/*` + SSE) with `third_party/studio` updated to `01fdda96` (`VerifyPanel`, `verify.*` SSE events, `/v1/*` routes) and declarative `toolchains.manifest.json` pins.
 - [0.2.47](docs/releases/v0.2.47.md): Pi providers editor after install (Settings → Agents → Pi → Providers): GigaChat, Cloud.ru, OpenRouter, xAI, Custom; write-only keys, Test with model picks, egress offer, contour policy, Apply by restart; Domain and HTTPS from the desktop app (setup step and Settings → Server → Domain and HTTPS: DNS check, Caddy with on-demand TLS on the host, ports 80/443, the server's names).
