@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-14 runners are Apple Silicon (arm64): the macOS zip is the arm64 build.
-        os: [ubuntu-24.04, macos-14, windows-2025]
+        # macos-26 runners are Apple Silicon (arm64): the macOS zip is the arm64 build.
+        os: [ubuntu-24.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     env:
       # The app version: scripts/package.sh and the desktop build stamp it (internal/appid.Version); a v* tag wins.
