@@ -5,6 +5,11 @@ on:
     # A v* tag builds the same matrix and publishes a GitHub Release with the portable zips (job release).
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      include_macos:
+        description: "Also build macOS arm64 (run on a v* tag to attach the macOS assets to that existing release)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,8 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-26 runners are Apple Silicon (arm64): the macOS zip is the arm64 build.
-        os: [ubuntu-24.04, macos-26, windows-2025]
+        # macOS (macos-26, Apple Silicon arm64) runs only on a manual run with include_macos: the hosted macOS arm64
+        # pool is capacity constrained, so it must not block push and tag runs.
+        os: ${ fromJSON(inputs.include_macos && '["ubuntu-24.04","windows-2025","macos-26"]' || '["ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     env:
       # The app version: scripts/package.sh and the desktop build stamp it (internal/appid.Version); a v* tag wins.
@@ -156,8 +162,10 @@ jobs:
           set -euo pipefail
           cd dist
           # Asset names must survive upload unchanged (GitHub turns a space into a dot), or sha256sum -c fails.
-          printf '%s\n' vibechat-desktop-linux-x64.zip vibechat-desktop-windows-x64.zip vibechat-desktop-macos-arm64.zip \
-            *.deb vibechat-amd64-installer.exe BuildY-VibeChat.dmg | sort -u > ../assets.txt
+          # Linux and Windows are required; macOS assets are added only when the macOS build ran (include_macos).
+          printf '%s\n' vibechat-desktop-linux-x64.zip vibechat-desktop-windows-x64.zip *.deb vibechat-amd64-installer.exe > ../assets.txt
+          for f in vibechat-desktop-macos-arm64.zip BuildY-VibeChat.dmg; do [ -f "$f" ] && echo "$f" >> ../assets.txt; done
+          sort -u -o ../assets.txt ../assets.txt
           while read -r f; do
             case "$f" in *[!A-Za-z0-9._-]*) echo "release: asset name GitHub would change: $f" >&2; exit 1 ;; esac
             [ -f "$f" ] || { echo "release: missing asset $f" >&2; exit 1; }
@@ -175,8 +183,13 @@ jobs:
           set -euo pipefail
           ls -l dist
           mapfile -t files < <(sed 's|^|dist/|' assets.txt)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "BuildY VibeChat $GITHUB_REF_NAME" --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
-            "${files[@]}" dist/SHA256SUMS
+          # A later manual run on the same tag (include_macos) re-uploads every asset and SHA256SUMS to the existing release.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}" dist/SHA256SUMS
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "BuildY VibeChat $GITHUB_REF_NAME" --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
+              "${files[@]}" dist/SHA256SUMS
+          fi
       # What users download: the release's asset names against SHA256SUMS (both ways), then sha256sum -c on the
       # downloaded files.
       - name: Check the published assets
