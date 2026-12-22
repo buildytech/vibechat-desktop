@@ -5,15 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/buildytech/vibechat-desktop/internal/rustpin"
+	"github.com/buildytech/vibechat-desktop/internal/manifest"
 )
 
-// Cargo projects (ADR 0005) need the Rust hosts on the allowlist and a C compiler in the container (bundled SQLite
-// and other build scripts).
+// Cargo projects need the Rust hosts from toolchains.manifest.json on the allowlist
+// and a C compiler in the container (bundled SQLite and other build scripts).
 func TestRustEgressAndCompiler(t *testing.T) {
-	for _, d := range rustpin.Domains {
+	m := manifest.MustDefault()
+	for _, d := range m.Toolchains.Rust.EgressDomains {
 		if !slices.Contains(DefaultDomains, d) {
-			t.Errorf("DefaultDomains lacks %s (internal/rustpin.Domains)", d)
+			t.Errorf("DefaultDomains lacks %s (toolchains.manifest.json)", d)
 		}
 	}
 	if !strings.Contains(serverApply, "bubblewrap gcc libc6-dev") {

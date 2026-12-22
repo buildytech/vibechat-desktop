@@ -22,7 +22,7 @@ const (
 	CaddyFile       = "/etc/caddy/Caddyfile"
 	CaddyMarker     = "# VibeChat setup: Domain and HTTPS (ADR 0028)."
 	FirewallWebFile = "/etc/vibechat/host-firewall.web" // the extra inbound TCP ports of the filter ("80,443")
-	DomainDropIn    = "/etc/systemd/system/vibechat-server.service.d/50-vibechat-domain.conf"
+	DomainDropIn    = "/etc/systemd/system/factory-server.service.d/50-factory-domain.conf"
 	DomainStateFile = "domain.json" // StateDir: the names of the last applied run (for people and for Settings)
 	WebPorts        = "80,443"
 )
@@ -203,7 +203,7 @@ http:// {
 	return b.String()
 }
 
-// DropIn is the container's vibechat-server unit drop-in: the preview suffix, the sites target, the edge as the
+// DropIn is the container's factory-server unit drop-in: the preview suffix, the sites target, the edge as the
 // trusted proxy (the host's proxy device connects from the container's loopback) and, with a Studio name, the browser
 // profile.
 func (d DomainSetup) DropIn() string {
@@ -280,9 +280,9 @@ if nft list table inet "$FW_TABLE" >/dev/null 2>&1; then
 fi
 cur="$(incus exec "$C" -- cat "$DROPIN_FILE" 2>/dev/null </dev/null)" || exit 3
 [ "$cur" = "${DROPIN%$'\n'}" ] || exit 3
-incus exec "$C" -- systemctl is-active -q vibechat-server.service </dev/null || exit 3
+incus exec "$C" -- systemctl is-active -q factory-server.service </dev/null || exit 3
 mt="$(incus exec "$C" -- stat -c %Y "$DROPIN_FILE" </dev/null)" || exit 3
-st="$(incus exec "$C" -- systemctl show --timestamp=unix -p ActiveEnterTimestamp --value vibechat-server.service </dev/null)" || exit 3
+st="$(incus exec "$C" -- systemctl show --timestamp=unix -p ActiveEnterTimestamp --value factory-server.service </dev/null)" || exit 3
 st="${st#@}"
 [ -n "$st" ] && [ "${st%%.*}" -ge "$mt" ] || exit 3
 [ "$(cat "$STATE/$DSTATE" 2>/dev/null)" = "${DSTATE_BODY%$'\n'}" ] || exit 3
@@ -366,17 +366,17 @@ if nft list table inet "$FW_TABLE" >/dev/null 2>&1; then
 fi
 sub server
 cur="$(incus exec "$C" -- cat "$DROPIN_FILE" 2>/dev/null </dev/null || true)"
-if [ "$cur" != "${DROPIN%$'\n'}" ] || ! incus exec "$C" -- systemctl is-active -q vibechat-server.service </dev/null; then
+if [ "$cur" != "${DROPIN%$'\n'}" ] || ! incus exec "$C" -- systemctl is-active -q factory-server.service </dev/null; then
 	printf '%s' "$DROPIN" | incus exec "$C" -- sh -c 'install -d -m 755 "$(dirname "$1")" && cat > "$1.tmp" && chmod 644 "$1.tmp" && mv "$1.tmp" "$1"' sh "$DROPIN_FILE"
 	incus exec "$C" -- systemctl daemon-reload </dev/null
-	incus exec "$C" -- systemctl restart vibechat-server.service </dev/null
+	incus exec "$C" -- systemctl restart factory-server.service </dev/null
 fi
 ok=0
 for _ in $(seq 1 100); do
-	if incus exec "$C" -- curl -fsS -o /dev/null http://127.0.0.1:18120/runtime/v1/host/hello >/dev/null 2>&1 </dev/null; then ok=1; break; fi
+	if incus exec "$C" -- curl -fsS -o /dev/null http://127.0.0.1:18120/v1/host/hello >/dev/null 2>&1 </dev/null; then ok=1; break; fi
 	sleep 0.3
 done
-[ "$ok" = 1 ] || { echo "vibechat-server does not answer after the restart: $(incus exec "$C" -- journalctl -u vibechat-server -n 3 --no-pager -o cat </dev/null 2>/dev/null | tail -n 3)" >&2; exit 1; }
+[ "$ok" = 1 ] || { echo "factory-server does not answer after the restart: $(incus exec "$C" -- journalctl -u factory-server -n 3 --no-pager -o cat </dev/null 2>/dev/null | tail -n 3)" >&2; exit 1; }
 install -d -m 700 "$STATE"
 printf '%s' "$DSTATE_BODY" > "$STATE/$DSTATE.tmp" && mv "$STATE/$DSTATE.tmp" "$STATE/$DSTATE"
 `

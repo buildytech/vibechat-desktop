@@ -4,7 +4,7 @@
 #   windows  vibechat-amd64-installer.exe (NSIS, per-machine): vibechat.exe
 #   darwin   BuildY VibeChat.app (ad-hoc signed only) inside BuildY-VibeChat.dmg
 #            (no space in the file name: GitHub turns a space in an asset name into a dot, and SHA256SUMS must match)
-# and bin/: the bare executable (CI uploads bin/ as is). The app is a window to the owner's vibechat-server: no agent
+# and bin/: the bare executable (CI uploads bin/ as is). The app is a window to the owner's factory-server: no agent
 # runtime, no templates, no local projects (scripts/check-desktop.sh checks the binary).
 # Portable zips with stable names (GitHub Release assets, links .../releases/latest/download/<name>):
 #   vibechat-desktop-linux-x64.zip    vibechat-desktop-linux-x64/vibechat

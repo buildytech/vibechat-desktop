@@ -142,7 +142,7 @@ func (a *app) hooks(r Runner) Hooks {
 func cfg() Config {
 	return Config{
 		AppKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq3mVt5Hq2wq7o0nQe1bW8E2k9h2f3dC4mUe6rJk1aB vibechat-desktop",
-		DebURL: "https://example.test/v0.1.7/vibechat-server-linux-amd64.deb", SumsURL: "https://example.test/v0.1.7/SHA256SUMS",
+		DebURL: "https://example.test/v0.1.7/factory-server-linux-amd64.deb", SumsURL: "https://example.test/v0.1.7/SHA256SUMS",
 	}
 }
 
@@ -333,14 +333,14 @@ func TestScriptsSayWhatTheArchitectureSays(t *testing.T) {
 		`snapshots.schedule="$SNAP_SCHEDULE" snapshots.expiry="$SNAP_EXPIRY"`, "SNAP_SCHEDULE='@daily'", "SNAP_EXPIRY='7d'", "size=15GiB", "btrfs size=18GiB",
 		"listen=tcp:127.0.0.1:18120 connect=tcp:127.0.0.1:18120 bind=host", "listen=tcp:127.0.0.1:18121 connect=tcp:127.0.0.1:18121 bind=host",
 		"images:debian/13", "ipv6.address=none", "security.privileged")
-	has("server:apply", "sha256sum -c --strict --quiet want", BunSHA256, "apt-get install -y -qq --reinstall /root/vibechat-server.deb",
+	has("server:apply", "sha256sum -c --strict --quiet want", BunSHA256, "apt-get install -y -qq --reinstall /root/factory-server.deb",
 		"ln -sfn bun /var/lib/vibechat/.bun/bin/node", "apt-get install -y -qq unattended-upgrades", "https://deb.debian.org",
 		"gcc libc6-dev make ripgrep")
 	has("server:check", "command -v $c", "curl bwrap make")
 	has("preflight:check", "nproc", "need=20480")
 	has("egress:apply", "security.acls.default.egress.action=reject", `destination_port: "443"`, "registry.npmjs.org", "api.cursor.com", "api2.cursor.sh", "bun.sh",
 		"OnUnitActiveSec=10min", "--mode 0644")
-	has("token:apply", "vibechat-server token new 2>/dev/null")
+	has("token:apply", "factory-server token new 2>/dev/null")
 	has("tunnel:apply", `LINE='restrict,port-forwarding,permitopen="127.0.0.1:18120",permitopen="127.0.0.1:18121" ssh-ed25519 `, "--shell /usr/sbin/nologin")
 	has("lockdown:arm", "systemd-run", `SECS='300'`, `--on-active="${SECS}s"`, "nft delete table inet")
 	has("lockdown:apply", "nft -c -f", "jump wan", "tcp dport { $ports } accept", "LLMNR=no", "systemctl enable -q \"$FW_UNIT.service\"")
@@ -390,7 +390,7 @@ func TestQuote(t *testing.T) {
 
 func TestReleaseURLs(t *testing.T) {
 	deb, sums := ReleaseURLs("v0.1.7")
-	if deb != "https://github.com/buildytech/vibechat-desktop/releases/download/v0.1.7/vibechat-server-linux-amd64.deb" || !strings.HasSuffix(sums, "/v0.1.7/SHA256SUMS") {
+	if deb != "https://github.com/buildytech/factory/releases/download/v0.1.7/factory-server-linux-amd64.deb" || !strings.HasSuffix(sums, "/v0.1.7/SHA256SUMS") {
 		t.Fatal(deb, sums)
 	}
 	if !urlRe.MatchString(deb) {

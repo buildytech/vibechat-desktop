@@ -39,7 +39,7 @@ func TestProvisionE2E(t *testing.T) {
 	nav := make(chan string, 4)
 	m, err := New(Options{
 		DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.1.7", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/runtime/v1", SessionPath: "/auth/session", TicketParam: "ticket",
+		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket",
 		Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) },
 		Provision: ProvisionOptions{DebURL: os.Getenv("VIBECHAT_E2E_DEB_URL"), SumsURL: os.Getenv("VIBECHAT_E2E_SUMS_URL"), RollbackAfter: rollback},
 	})
@@ -170,7 +170,7 @@ func TestProvisionE2E(t *testing.T) {
 	if ak, _, err := m.CheckAdminKey(context.Background()); err != nil || ak.State != "ready" || ak.Problem != "" {
 		t.Fatalf("admin key check: %+v %v", ak, err)
 	}
-	t.Logf("the app is connected to vibechat-server %s at %s", c.Server.Version, pu.Host)
+	t.Logf("the app is connected to factory-server %s at %s", c.Server.Version, pu.Host)
 
 	// A third run cannot even sign in as root with the password: the server is set up.
 	p = run("run 3")

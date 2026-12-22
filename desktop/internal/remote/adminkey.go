@@ -169,7 +169,7 @@ func (s *session) putAdminKey(ctx context.Context, prefix, token, line string) (
 		}
 		_ = json.Unmarshal(raw, &e)
 		if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusNotImplemented {
-			return h, fmt.Errorf("the server is older than 0.2.18 (%s): update it first (it updates itself daily, or `sudo vibechat-server update` in its container)", res.Status)
+			return h, fmt.Errorf("the server is older than 0.2.18 (%s): update it first (it updates itself daily, or `sudo factory-server update` in its container)", res.Status)
 		}
 		if e.Error == "" {
 			e.Error = res.Status

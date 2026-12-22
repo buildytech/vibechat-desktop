@@ -1,3 +1,0 @@
-{
-  "illegal_instruction": "the CPU lacks instructions the bridge runtime needs (AVX/AVX2); use the baseline build"
-}

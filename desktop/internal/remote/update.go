@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateCommand is the console fallback when the server is too old for POST /host/update.
-const UpdateCommand = "sudo vibechat-server update"
+const UpdateCommand = "sudo factory-server update"
 
 // Update is DesktopUpdateSchema (ADR 0007).
 type Update struct {

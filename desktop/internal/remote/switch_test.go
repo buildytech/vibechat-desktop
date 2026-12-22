@@ -16,7 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// fakeHost is one test server: its sshd (own host key), its vibechat-server with its own host token, its preview
+// fakeHost is one test server: its sshd (own host key), its factory-server with its own host token, its preview
 // gateway port.
 type fakeHost struct {
 	sshd    *testSSHD
@@ -85,7 +85,7 @@ func TestSwitchServers(t *testing.T) {
 	creds := &MemCreds{}
 	nav := make(chan string, 16)
 	m, err := New(Options{DataDir: t.TempDir(), Creds: creds, AppVersion: "0.2.44", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/runtime/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: true,
+		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: true,
 		Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) }})
 	if err != nil {
 		t.Fatal(err)
@@ -129,16 +129,16 @@ func TestSwitchServers(t *testing.T) {
 
 	// Through A's proxy (A's Studio): capabilities say it cannot manage servers; the list, the toggle, a new server,
 	// a name and another id are refused.
-	if code, body := getJSON(t, c, "GET", originA+"/runtime/v1/desktop/capabilities", nil); code != 200 || body["manageServers"] != false || body["multiServer"] != true {
+	if code, body := getJSON(t, c, "GET", originA+"/v1/desktop/capabilities", nil); code != 200 || body["manageServers"] != false || body["multiServer"] != true {
 		t.Fatalf("capabilities through the proxy: %d %v", code, body)
 	}
-	for _, p := range []string{"/runtime/v1/desktop/servers", "/runtime/v1/desktop/servers/mode"} {
+	for _, p := range []string{"/v1/desktop/servers", "/v1/desktop/servers/mode"} {
 		if code, _ := getJSON(t, c, "GET", originA+p, nil); code != 403 {
 			t.Fatalf("%s through the proxy: %d", p, code)
 		}
 	}
 	put := func(body string) int {
-		req, _ := http.NewRequest("PUT", originA+"/runtime/v1/desktop/connection", strings.NewReader(body))
+		req, _ := http.NewRequest("PUT", originA+"/v1/desktop/connection", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		res, err := c.Do(req)
 		if err != nil {
@@ -181,7 +181,7 @@ func TestSwitchServers(t *testing.T) {
 	if !listening(b.preview) || listening(a.preview) {
 		t.Fatal("preview ports after the switch")
 	}
-	if code, _ := getJSON(t, c, "GET", originB+"/runtime/v1/desktop/connection", nil); code != 401 {
+	if code, _ := getJSON(t, c, "GET", originB+"/v1/desktop/connection", nil); code != 401 {
 		t.Fatalf("A's session cookie works on B's origin: %d", code)
 	}
 
@@ -262,7 +262,7 @@ func TestMenuShowServers(t *testing.T) {
 	a := newFakeHost(t, "token-of-server-a-0123456789")
 	nav := make(chan string, 8)
 	m, err := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.2.44", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/runtime/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: true,
+		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: true,
 		Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) }})
 	if err != nil {
 		t.Fatal(err)

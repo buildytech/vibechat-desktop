@@ -16,11 +16,9 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/buildytech/vibechat-desktop/protocol/auth"
 )
 
-// ServerAPI is vibechat-server's API + Studio address on the server (the tunnel user may open only it and the
+// ServerAPI is factory-server's API + Studio address on the server (the tunnel user may open only it and the
 // preview gateway: permitopen in authorized_keys).
 const ServerAPI = "127.0.0.1:18120"
 
@@ -189,7 +187,7 @@ func (s *session) dial(ctx context.Context, addr string) (net.Conn, error) {
 	}
 }
 
-// api is an HTTP client to vibechat-server through the tunnel.
+// api is an HTTP client to factory-server through the tunnel.
 func (s *session) api() *http.Client { return &http.Client{Transport: s.tr, Timeout: 20 * time.Second} }
 
 // Hello is GET /host/hello.
@@ -217,7 +215,7 @@ func (s *session) hello(ctx context.Context, prefix string) (Hello, error) {
 		return h, fmt.Errorf("hello: %w", err)
 	}
 	if h.Protocol < 1 || h.ServerVersion == "" {
-		return h, errors.New("hello: not a vibechat-server")
+		return h, errors.New("hello: not a factory-server")
 	}
 	return h, nil
 }
@@ -274,7 +272,7 @@ func (s *session) serveProxy(port int, prefix, sessionPath string, local func(w 
 		Transport:     s.tr,
 		FlushInterval: -1, // SSE
 		// A server before 0.1.6 answers the sign-in with 303 → "/": that hop would carry the app's own origin as
-		// the initiator and drop the SameSite=Strict cookie (auth.SignedInHTML), so the proxy answers the page.
+		// the initiator and drop the SameSite=Strict cookie (SignedInHTML), so the proxy answers the page.
 		ModifyResponse: func(res *http.Response) error {
 			if s.pp != nil {
 				if err := s.pp.rewriteJSON(prefix, res); err != nil {
@@ -284,13 +282,13 @@ func (s *session) serveProxy(port int, prefix, sessionPath string, local func(w 
 			if res.Request.URL.Path != sessionPath {
 				return nil
 			}
-			next := res.Request.URL.Query().Get(auth.NextParam)
+			next := res.Request.URL.Query().Get(NextParam)
 			legacy := res.StatusCode == http.StatusSeeOther && res.Header.Get("Location") == "/"
 			// A server before 0.2.11 ignores next (File → Settings): a signed-in page with a next is answered here too.
-			if !legacy && (res.StatusCode != http.StatusOK || auth.SafeNext(next) == "/") {
+			if !legacy && (res.StatusCode != http.StatusOK || SafeNext(next) == "/") {
 				return nil
 			}
-			page := auth.SignedInPage(next)
+			page := SignedInPage(next)
 			_ = res.Body.Close()
 			res.StatusCode, res.Status = http.StatusOK, "200 OK"
 			res.Header.Del("Location")
@@ -311,7 +309,7 @@ func (s *session) serveProxy(port int, prefix, sessionPath string, local func(w 
 	srv := &http.Server{
 		ReadHeaderTimeout: 30 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !auth.LoopbackHost(r.Host) {
+			if !LoopbackHost(r.Host) {
 				http.Error(w, "this address answers only on 127.0.0.1", http.StatusMisdirectedRequest)
 				return
 			}

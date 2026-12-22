@@ -47,7 +47,7 @@ func TestArchiveSavedThroughTheTunnel(t *testing.T) {
 	origin := u[:strings.Index(u, "/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
-	route := origin + "/runtime/v1/desktop/archive"
+	route := origin + "/v1/desktop/archive"
 
 	code, out := postJSON(t, c, route, `{"projectId":"abc123"}`, nil)
 	if code != 200 || out["saved"] != true || out["file"] != choose {

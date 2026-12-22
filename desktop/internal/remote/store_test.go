@@ -16,7 +16,7 @@ import (
 func newTestManager(t *testing.T, dir string, creds Creds, multi bool) *Manager {
 	t.Helper()
 	m, err := New(Options{DataDir: dir, Creds: creds, AppVersion: "0.2.44", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/runtime/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: multi, Log: func(s string) { t.Log(s) }})
+		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: multi, Log: func(s string) { t.Log(s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestToggleOff(t *testing.T) {
 		t.Fatalf("turning off with two servers: %v", err)
 	}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("PUT", "/runtime/v1/desktop/servers/mode", strings.NewReader(`{"multiServer":false}`))
+	req := httptest.NewRequest("PUT", "/v1/desktop/servers/mode", strings.NewReader(`{"multiServer":false}`))
 	req.Header.Set("Content-Type", "application/json")
 	m.Middleware(http.NotFoundHandler()).ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "forget all but one") {
@@ -347,33 +347,33 @@ func TestServersRoutesOnlyFromTheApp(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	if rec := do("GET", "/runtime/v1/desktop/servers", "", "", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"multiServer":true`) {
+	if rec := do("GET", "/v1/desktop/servers", "", "", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"multiServer":true`) {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
 	}
 	for _, o := range []string{"wails://wails", "http://wails.localhost"} {
-		if rec := do("GET", "/runtime/v1/desktop/servers", o, "", ""); rec.Code != 200 {
+		if rec := do("GET", "/v1/desktop/servers", o, "", ""); rec.Code != 200 {
 			t.Fatalf("app origin %s: %d", o, rec.Code)
 		}
 	}
 	for _, o := range []string{"http://127.0.0.1:41001", "http://abc.preview.localhost:18121", "null"} {
-		if rec := do("GET", "/runtime/v1/desktop/servers", o, "", ""); rec.Code != 403 {
+		if rec := do("GET", "/v1/desktop/servers", o, "", ""); rec.Code != 403 {
 			t.Fatalf("foreign origin %s: %d", o, rec.Code)
 		}
-		if rec := do("PUT", "/runtime/v1/desktop/servers/mode", o, "application/json", `{"multiServer":false}`); rec.Code != 403 {
+		if rec := do("PUT", "/v1/desktop/servers/mode", o, "application/json", `{"multiServer":false}`); rec.Code != 403 {
 			t.Fatalf("toggle from %s: %d", o, rec.Code)
 		}
-		if rec := do("PUT", "/runtime/v1/desktop/connection", o, "application/json", `{"address":"x.example","user":"u","label":"X"}`); rec.Code != 403 {
+		if rec := do("PUT", "/v1/desktop/connection", o, "application/json", `{"address":"x.example","user":"u","label":"X"}`); rec.Code != 403 {
 			t.Fatalf("named connect from %s: %d", o, rec.Code)
 		}
-		if rec := do("DELETE", "/runtime/v1/desktop/connection?forget=1&id=0123456789abcdef", o, "", ""); rec.Code != 403 {
+		if rec := do("DELETE", "/v1/desktop/connection?forget=1&id=0123456789abcdef", o, "", ""); rec.Code != 403 {
 			t.Fatalf("forget by id from %s: %d", o, rec.Code)
 		}
 	}
-	if rec := do("PUT", "/runtime/v1/desktop/servers/mode", "", "text/plain", `{"multiServer":false}`); rec.Code != 415 {
+	if rec := do("PUT", "/v1/desktop/servers/mode", "", "text/plain", `{"multiServer":false}`); rec.Code != 415 {
 		t.Fatalf("toggle without JSON: %d", rec.Code)
 	}
 	var caps Capabilities
-	rec := do("GET", "/runtime/v1/desktop/capabilities", "", "", "")
+	rec := do("GET", "/v1/desktop/capabilities", "", "", "")
 	if json.Unmarshal(rec.Body.Bytes(), &caps) != nil || !caps.MultiServer || !caps.ManageServers {
 		t.Fatalf("capabilities %d %s", rec.Code, rec.Body)
 	}

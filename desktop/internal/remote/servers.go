@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-
-	"github.com/buildytech/vibechat-desktop/protocol/auth"
 )
 
 // Saved servers (ADR 0023): the list, switching, forgetting another server and the multi-server toggle. Only the app's
@@ -149,7 +147,7 @@ func (m *Manager) reopen(ctx context.Context, id string) bool {
 	if err != nil {
 		return false
 	}
-	go m.o.Navigate(origin + m.o.SessionPath + "?" + url.Values{m.o.TicketParam: {ticket}, auth.NextParam: {"/"}}.Encode())
+	go m.o.Navigate(origin + m.o.SessionPath + "?" + url.Values{m.o.TicketParam: {ticket}, NextParam: {"/"}}.Encode())
 	return true
 }
 

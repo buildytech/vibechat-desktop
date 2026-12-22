@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/buildytech/vibechat-desktop/internal/manifest"
 )
 
 var (
@@ -41,21 +43,43 @@ const (
 	PreviewPort    = 18121
 )
 
-// Bun for previews in the container: the runtime pinned in bridge.lock.json (baselineRuntime, linux-x64).
-const (
-	BunVersion = "1.3.9"
-	BunURL     = "https://github.com/oven-sh/bun/releases/download/bun-v1.3.9/bun-linux-x64-baseline.zip"
-	BunSHA256  = "104d4d037f4b35e10215c0507e1779691f39c57bd91ddeefe11cad781e3fc4b9"
+// Pinned runtimes and toolchains loaded from the declarative toolchains.manifest.json
+// (synced from buildytech/factory) instead of hardcoded Go constants.
+var (
+	BunVersion string
+	BunURL     string
+	BunSHA256  string
+
+	GoVersion string
+	GoURL     string
+	GoSHA256  string
+	GoDir     string
 )
 
-// Go for templ projects in the container: the server's pin (internal/gopin, which the desktop app does not link;
-// TestGoIsProvisioned keeps the two equal), installed into GoDir/go.
-const (
-	GoVersion = "1.27.4"
-	GoURL     = "https://dl.google.com/go/go1.27.4.linux-amd64.tar.gz"
-	GoSHA256  = "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
-	GoDir     = "/opt/vibechat"
-)
+func init() {
+	m := manifest.MustDefault()
+	if bun, ok := m.BunArtifact("linux-x64"); ok {
+		BunVersion = bun.Version
+		BunURL = bun.URL
+		BunSHA256 = bun.SHA256
+	}
+	GoVersion = m.Toolchains.Go.Version
+	GoDir = m.Toolchains.Go.InstallDir
+	if goArt, ok := m.GoArtifact("linux", "amd64"); ok {
+		GoURL = goArt.URL
+		GoSHA256 = goArt.SHA256
+	}
+	seen := make(map[string]bool, len(DefaultDomains))
+	for _, d := range DefaultDomains {
+		seen[d] = true
+	}
+	for _, d := range m.EgressDomains() {
+		if !seen[d] {
+			DefaultDomains = append(DefaultDomains, d)
+			seen[d] = true
+		}
+	}
+}
 
 // Limits of the user's container: at most LimitCPU CPUs and LimitMemory, and on a smaller host min(LimitCPU, nproc)
 // CPUs and 75% of its memory (limitsSh); a host without swap gets a SwapSize swap file first.
@@ -82,9 +106,9 @@ const (
 
 // DefaultDomains is the egress allowlist: Cursor (api.cursor.com, the SDK's public API the bridge calls for Me,
 // ListModels and agent create, which is not on Cursor's network page; then the agent's API hosts from
-// cursor.com/docs/enterprise/network-configuration; no wildcards), npm (registry), Bun and GitHub (Bun releases, git over https, vibechat-server
-// updates from GitHub releases), Go (internal/gopin.Domains: modules, checksums, the toolchain), Rust
-// (internal/rustpin.Domains: the toolchain and crates.io) and Debian (the container's security updates over HTTPS). TCP 443 only.
+// cursor.com/docs/enterprise/network-configuration; no wildcards), npm (registry), Bun and GitHub (Bun releases, git over https, factory-server
+// updates from GitHub releases), Go (toolchains.manifest.json toolchains.go.egressDomains: modules, checksums, the toolchain), Rust
+// (toolchains.manifest.json toolchains.rust.egressDomains: the toolchain and crates.io) and Debian (the container's security updates over HTTPS). TCP 443 only.
 var DefaultDomains = []string{
 	// Cursor
 	"api.cursor.com",
@@ -98,12 +122,12 @@ var DefaultDomains = []string{
 	"deb.debian.org",
 	// Bun
 	"bun.sh",
-	// GitHub (Bun releases, git, vibechat-server updates, the Go templ template at its pinned commit)
+	// GitHub (Bun releases, git, factory-server updates, the Go templ template at its pinned commit)
 	"github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
 	// Go (Go templ projects: the module proxy and the storage its module ZIPs redirect to, the checksum database,
 	// the toolchain for ensure-go)
 	"proxy.golang.org", "storage.googleapis.com", "sum.golang.org", "dl.google.com",
-	// Rust (Cargo projects, ADR 0005; internal/rustpin.Domains): rustup and the toolchain for ensure-rust, crates.io
+	// Rust (Cargo projects, ADR 0005; toolchains.manifest.json toolchains.rust.egressDomains): rustup and the toolchain for ensure-rust, crates.io
 	// (the sparse index and the crate downloads)
 	"static.rust-lang.org", "crates.io", "index.crates.io", "static.crates.io",
 }
@@ -340,16 +364,16 @@ const fetchReleaseFile = `fetch_release_file() {
 }
 `
 
-const sumsLine = `awk '$2 ~ /^\*?vibechat-server-linux-amd64\.deb$/' "$work/SHA256SUMS"`
+const sumsLine = `awk '$2 ~ /^\*?factory-server-linux-amd64\.deb$/' "$work/SHA256SUMS"`
 
 const serverCheck = `
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 fetch_release_file "$SUMS_URL" "$work/SHA256SUMS"
 want="$(` + sumsLine + ` | awk '{print $1}')"
-[ -n "$want" ] || { echo "SHA256SUMS does not list vibechat-server-linux-amd64.deb" >&2; exit 1; }
+[ -n "$want" ] || { echo "SHA256SUMS does not list factory-server-linux-amd64.deb" >&2; exit 1; }
 [ "$(cat "$STATE/server.sha256" 2>/dev/null)" = "$want" ] || exit 3
-incus exec "$C" -- dpkg-query -W -f '${Status}' vibechat-server 2>/dev/null </dev/null | grep -q 'install ok installed' || exit 3
+incus exec "$C" -- dpkg-query -W -f '${Status}' factory-server 2>/dev/null </dev/null | grep -q 'install ok installed' || exit 3
 for c in curl bwrap make; do incus exec "$C" -- sh -c "command -v $c" >/dev/null 2>&1 </dev/null || exit 3; done
 [ "$(incus exec "$C" -- /var/lib/vibechat/.bun/bin/bun --version 2>/dev/null </dev/null)" = "$BUN_VERSION" ] || exit 3
 [ "$(incus exec "$C" -- readlink /var/lib/vibechat/.bun/bin/node 2>/dev/null </dev/null)" = bun ] || exit 3
@@ -365,9 +389,9 @@ const serverApply = `
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 fetch_release_file "$SUMS_URL" "$work/SHA256SUMS"
-fetch_release_file "$DEB_URL" "$work/vibechat-server-linux-amd64.deb"
+fetch_release_file "$DEB_URL" "$work/factory-server-linux-amd64.deb"
 ` + sumsLine + ` > "$work/want"
-[ -s "$work/want" ] || { echo "SHA256SUMS does not list vibechat-server-linux-amd64.deb" >&2; exit 1; }
+[ -s "$work/want" ] || { echo "SHA256SUMS does not list factory-server-linux-amd64.deb" >&2; exit 1; }
 (cd "$work" && sha256sum -c --strict --quiet want) || { echo "the server package does not match SHA256SUMS" >&2; exit 1; }
 curl -fsSL --retry 3 -o "$work/bun.zip" "$BUN_URL"
 echo "$BUN_SHA  $work/bun.zip" | sha256sum -c --strict --quiet - || { echo "Bun does not match its pinned SHA-256" >&2; exit 1; }
@@ -385,9 +409,9 @@ ct sh -c "printf '%s\n' 'APT::Periodic::Update-Package-Lists \"1\";' 'APT::Perio
 # Go before the package: its postinstall (ensure-go) then finds the pinned toolchain in place.
 incus file push "$work/go.tgz" "$C/root/go.tgz"
 ct sh -c 'set -e; install -d -m 755 "$1"; rm -rf "$1/go.new"; install -d -m 755 "$1/go.new"; tar -xzf /root/go.tgz -C "$1/go.new" --no-same-owner; rm -rf "$1/go"; mv "$1/go.new/go" "$1/go"; rm -rf "$1/go.new" /root/go.tgz' sh "$GO_DIR"
-incus file push "$work/vibechat-server-linux-amd64.deb" "$C/root/vibechat-server.deb"
-ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --reinstall /root/vibechat-server.deb >/dev/null
-ct rm -f /root/vibechat-server.deb
+incus file push "$work/factory-server-linux-amd64.deb" "$C/root/factory-server.deb"
+ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --reinstall /root/factory-server.deb >/dev/null
+ct rm -f /root/factory-server.deb
 ct install -d -o vibechat -g vibechat -m 755 /var/lib/vibechat/.bun /var/lib/vibechat/.bun/bin
 incus file push --mode 0755 "$work/bun/bun-linux-x64-baseline/bun" "$C/var/lib/vibechat/.bun/bin/bun"
 ct chown vibechat:vibechat /var/lib/vibechat/.bun/bin/bun
@@ -396,7 +420,6 @@ ct ln -sfn bun /var/lib/vibechat/.bun/bin/bunx
 ct ln -sfn bun /var/lib/vibechat/.bun/bin/node
 # Managed mode (ADR 0017): PostgreSQL on the container's localhost and the host's admin role; the URL never leaves
 # the container (stored 0600 in the data folder by the server itself).
-ct vibechat-server ensure-postgres >/dev/null
 install -d -m 700 "$STATE"
 awk '{print $1}' "$work/want" > "$STATE/server.sha256"
 `
@@ -571,22 +594,22 @@ WantedBy=timers.target
 
 const tokenCheck = `
 hdr="$(cat)"
-incus exec "$C" -- systemctl is-active -q vibechat-server.service </dev/null || exit 3
-code="$(printf '%s\n' "$hdr" | incus exec "$C" -- curl -s -o /dev/null -w '%{http_code}' -X POST -H @- http://127.0.0.1:18120/runtime/v1/auth/ticket)" || exit 3
+incus exec "$C" -- systemctl is-active -q factory-server.service </dev/null || exit 3
+code="$(printf '%s\n' "$hdr" | incus exec "$C" -- curl -s -o /dev/null -w '%{http_code}' -X POST -H @- http://127.0.0.1:18120/v1/auth/ticket)" || exit 3
 case "$code" in 2??) exit 0 ;; esac
 exit 3
 `
 
 // tokenApply's stdout is the token and nothing else.
 const tokenApply = `
-incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat vibechat-server token new 2>/dev/null </dev/null
-incus exec "$C" -- systemctl enable -q vibechat-server.service >/dev/null 2>&1 </dev/null || true
-incus exec "$C" -- systemctl restart vibechat-server.service >/dev/null </dev/null
+incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat factory-server token new 2>/dev/null </dev/null
+incus exec "$C" -- systemctl enable -q factory-server.service >/dev/null 2>&1 </dev/null || true
+incus exec "$C" -- systemctl restart factory-server.service >/dev/null </dev/null
 for _ in $(seq 1 100); do
-	incus exec "$C" -- curl -fsS -o /dev/null http://127.0.0.1:18120/runtime/v1/host/hello >/dev/null 2>&1 </dev/null && exit 0
+	incus exec "$C" -- curl -fsS -o /dev/null http://127.0.0.1:18120/v1/host/hello >/dev/null 2>&1 </dev/null && exit 0
 	sleep 0.3
 done
-echo "vibechat-server does not answer after the restart" >&2
+echo "factory-server does not answer after the restart" >&2
 exit 1
 `
 
@@ -608,7 +631,7 @@ func (w *wizard) tokenApply(ctx context.Context) error {
 	}
 	tok := strings.TrimSpace(string(res.Stdout))
 	if tok == "" || len(tok) > 256 || strings.ContainsAny(tok, " \n\r\t") {
-		return errors.New("vibechat-server token new did not print one token")
+		return errors.New("factory-server token new did not print one token")
 	}
 	if err := w.h.TokenSet(tok); err != nil {
 		return fmt.Errorf("the host token was not saved in the system keychain: %v", err)
@@ -653,7 +676,7 @@ chmod 600 "$K"
 // ---- verify
 
 const doctorBody = `
-incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat vibechat-server doctor </dev/null
+incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat factory-server doctor </dev/null
 `
 
 const snapshotBody = `
@@ -666,7 +689,7 @@ func (w *wizard) verify(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if res.Code != 0 {
-		return false, fmt.Errorf("vibechat-server doctor: %s", tail(append(res.Stdout, res.Stderr...)))
+		return false, fmt.Errorf("factory-server doctor: %s", tail(append(res.Stdout, res.Stderr...)))
 	}
 	if err := w.h.Verify(ctx); err != nil {
 		return false, fmt.Errorf("the app's key login to the server does not work: %v", err)

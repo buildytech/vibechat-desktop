@@ -1,7 +1,7 @@
-// BuildY VibeChat desktop: a window to the owner's vibechat-server (Debian 13). The app runs no agent, no projects
+// BuildY VibeChat desktop: a window to the owner's factory-server (Debian 13). The app runs no agent, no projects
 // and no templates on this computer. Not connected, the window shows the start screen (desktop/shell: connect a
 // server, or set up a new one with the wizard); connected, it shows the server's Studio through the SSH tunnel
-// (desktop/internal/remote). The app answers only its own routes (/runtime/v1/desktop/*); any other seam path is 404.
+// (desktop/internal/remote). The app answers only its own routes (/v1/desktop/*); any other seam path is 404.
 //
 //	vibechat                    open the app
 //	vibechat --version          print the version
@@ -24,11 +24,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/buildytech/vibechat-desktop/desktop/internal/remote"
 	"github.com/buildytech/vibechat-desktop/desktop/shell"
 	"github.com/buildytech/vibechat-desktop/internal/appid"
 	"github.com/buildytech/vibechat-desktop/internal/applog"
 	"github.com/buildytech/vibechat-desktop/internal/webapp"
-	"github.com/buildytech/vibechat-desktop/protocol"
 )
 
 // logName is the desktop log: <data>/logs/vibechat.log (Windows: %APPDATA%\tw.buildy.vibechat\logs\vibechat.log).
@@ -46,17 +46,13 @@ func main() {
 		os.Exit(probeLocalhost())
 	}
 
-	seam, err := protocol.Pinned()
-	if err != nil {
-		log.Fatal(err)
-	}
 	data := dataDir()
 	if f := applog.Setup(data, logName); f != "" {
 		log.Printf("vibechat %s: log %s", appid.Version, f)
 	}
 	var mainWindow *application.WebviewWindow
 	var app *application.App
-	conn := newRemote(seam, data, func(u string) {
+	conn := newRemote(data, func(u string) {
 		if mainWindow != nil {
 			mainWindow.SetURL(u)
 		}
@@ -66,14 +62,14 @@ func main() {
 
 	app = application.New(application.Options{
 		Name:        appid.Name,
-		Description: "BuildY VibeChat desktop (a window to your vibechat-server)",
+		Description: "BuildY VibeChat desktop (a window to your factory-server)",
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		// The WebView2 data (the Studio's local state) lives under the fixed app id, not the binary name.
 		Windows: application.WindowsOptions{WebviewUserDataPath: webviewDataDir()},
 		Assets: application.AssetOptions{
 			Handler: webapp.Handler(shell.Frontend()),
 			// The desktop routes (connection, setup wizard) first; every other seam path is 404 (no local host).
-			Middleware: func(next http.Handler) http.Handler { return conn.Middleware(seamNotFound(seam.Prefix, next)) },
+			Middleware: func(next http.Handler) http.Handler { return conn.Middleware(seamNotFound(remote.APIPrefix, next)) },
 		},
 	})
 	openRoute := func(route string) {

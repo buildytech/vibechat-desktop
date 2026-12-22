@@ -9,29 +9,41 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/buildytech/vibechat-desktop/internal/manifest"
 )
 
 // The Edition step (BUI-59): the configurator's edition.json (https://buildytech.github.io/configurator/) and the
-// keys it names go to the server in the container: `vibechat-server edition apply --keys-stdin` writes contour.json,
+// keys it names go to the server in the container: `factory-server edition apply --keys-stdin` writes contour.json,
 // stores the keys in the data folder's credentials (0600, never in the environment, never in a script or a log line),
 // installs the pinned Node and Pi it needs (downloaded here on the host, checked by the server: the container has no
 // egress to nodejs.org) and keeps a copy of the edition. The egress step then adds the provider hosts the contour
-// names (`vibechat-server egress-domains`, host:port when not 443). Without an edition the step does nothing.
+// names (`factory-server egress-domains`, host:port when not 443). Without an edition the step does nothing.
 //
 // Safe to repeat on a server in use (ApplyEdition): projects, sites, the database, the token and the agent settings
 // are not touched; the server restarts.
 
-// Pinned Node and Pi of the server (server/internal/codingagent/pi/pi.lock.json; TestPiPinsMatchTheServer keeps them
-// equal). The server checks the sha256 and the sha512 integrity itself.
-const (
-	NodeURL = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz"
-	PiURL   = "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.7.0.tgz"
+// Pinned Node and Pi loaded from the declarative toolchains.manifest.json
+// (synced from buildytech/factory). The server checks the sha256 and sha512 integrity itself.
+var (
+	NodeURL string
+	PiURL   string
 )
+
+func init() {
+	m := manifest.MustDefault()
+	if m.Runtimes.Pi != nil {
+		PiURL = m.Runtimes.Pi.Tarball
+		if m.Runtimes.Pi.NodeRuntime != nil {
+			NodeURL = m.Runtimes.Pi.NodeRuntime.URL
+		}
+	}
+}
 
 // CursorKeyName is the Cursor key's name in an edition's key list (cursorSdk.keyEnv).
 const CursorKeyName = "CURSOR_API_KEY"
 
-var keyNameRe = regexp.MustCompile(`^VIBECHAT_[A-Z0-9_]{1,48}_KEY$`)
+var keyNameRe = regexp.MustCompile(`^(FACTORY|VIBECHAT)_[A-Z0-9_]{1,48}_KEY$`)
 
 // maxEdition is the largest edition.json the app takes.
 const maxEdition = 256 << 10
@@ -162,8 +174,8 @@ ct() { incus exec "$C" -- "$@" </dev/null; }
 got="$(ct sha256sum "$D/edition.json" 2>/dev/null | awk '{print $1}')" || exit 3
 [ "$got" = "$WANT" ] || exit 3
 if [ "$PI" = 1 ]; then
-	ct test -x /opt/vibechat/node/bin/node || exit 3
-	ct test -f /opt/vibechat/pi/.vibechat-pi.json || exit 3
+	ct test -x /opt/factory/node/bin/node || exit 3
+	ct test -f /opt/factory/pi/.vibechat-pi.json || exit 3
 fi
 for n in $NAMES; do
 	if [ "$n" = CURSOR_API_KEY ]; then
@@ -194,9 +206,9 @@ else
 fi
 printf '%s' "$EDITION" > "$work/edition.json"
 incus file push -q --mode 0600 "$work/edition.json" "$C/root/vibechat-edition.json"
-incus exec "$C" -- vibechat-server edition apply "${args[@]}" /root/vibechat-edition.json
+incus exec "$C" -- factory-server edition apply "${args[@]}" /root/vibechat-edition.json
 ct rm -rf "$stage" /root/vibechat-edition.json
-ct systemctl try-restart vibechat-server.service
+ct systemctl try-restart factory-server.service
 `
 
 func (w *wizard) editionStepCheck(ctx context.Context) (bool, error) {
@@ -232,7 +244,7 @@ const egressNamesBody = `
 if [ -r /etc/vibechat/egress.domains ]; then grep -vE '^(#|$)' /etc/vibechat/egress.domains || true; fi
 if [ "$EDITION_HOSTS" = 1 ]; then
 	echo "# edition"
-	incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat vibechat-server egress-domains </dev/null
+	incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat factory-server egress-domains </dev/null
 fi
 `
 

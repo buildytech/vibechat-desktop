@@ -20,5 +20,5 @@ const (
 
 // Version is the app version the build was stamped with: CI and scripts/package.sh set it with
 // -ldflags "-X github.com/buildytech/vibechat-desktop/internal/appid.Version=<version>". Unstamped builds are "dev";
-// GET /runtime/v1/host/capabilities reports it as version.
+// GET /v1/host/capabilities reports it as version.
 var Version = "dev"

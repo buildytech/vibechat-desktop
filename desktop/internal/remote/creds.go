@@ -13,7 +13,7 @@ import (
 const (
 	// CredSSHKey is the app's SSH private key (OpenSSH PEM, ed25519).
 	CredSSHKey = "SSH_KEY"
-	// CredHostToken is the server's host token (`vibechat-server token new`).
+	// CredHostToken is the server's host token (`factory-server token new`).
 	CredHostToken = "SERVER_HOST_TOKEN"
 )
 

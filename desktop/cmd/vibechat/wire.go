@@ -11,7 +11,6 @@ import (
 
 	"github.com/buildytech/vibechat-desktop/desktop/internal/remote"
 	"github.com/buildytech/vibechat-desktop/internal/appid"
-	"github.com/buildytech/vibechat-desktop/protocol"
 )
 
 // dataDir is <UserConfigDir>/tw.buildy.vibechat (remote.json, logs); VIBECHAT_DATA_DIR overrides it (tests,
@@ -41,16 +40,16 @@ func seamNotFound(prefix string, next http.Handler) http.Handler {
 	})
 }
 
-// newRemote is the connection to the owner's vibechat-server (SSH key and host tokens in the OS keychain, the saved
+// newRemote is the connection to the owner's factory-server (SSH key and host tokens in the OS keychain, the saved
 // servers in <data>/servers.json, or <data>/remote.json with multi-server mode off). The app speaks the pinned seam's protocol and accepts servers down to its
 // minClientProtocol (one compatibility window for both sides).
-func newRemote(seam protocol.Seam, data string, navigate func(string), saveAs func(string) (string, error), confirm func(title, message, ok string) (bool, error)) *remote.Manager {
+func newRemote(data string, navigate func(string), saveAs func(string) (string, error), confirm func(title, message, ok string) (bool, error)) *remote.Manager {
 	m, err := remote.New(remote.Options{
 		DataDir: data, Creds: remote.Keyring{}, AppVersion: appid.Version,
-		AppProtocol: seam.Protocol, MinServerProtocol: seam.MinClientProtocol,
+		AppProtocol: remote.AppProtocol, MinServerProtocol: remote.MinServerProtocol,
 		// Multi-server mode is on unless the owner turned it off on the start screen (ADR 0023).
 		MultiServerDefault: true,
-		Prefix:             seam.Prefix, SessionPath: seam.Auth.SessionPath, TicketParam: seam.Auth.TicketParam,
+		Prefix:             remote.APIPrefix, SessionPath: remote.SessionPath, TicketParam: remote.TicketParam,
 		Navigate: navigate, SaveAs: saveAs, Confirm: confirm, Log: func(s string) { log.Print(s) }, PreviewPortPerProject: previewPortPerProject(),
 	})
 	if err != nil {

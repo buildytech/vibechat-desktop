@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The setup wizard installs the vibechat-server .deb of the app's own version (ReleaseURLs). A v* tag exists before the
+// The setup wizard installs the factory-server .deb of the app's own version (ReleaseURLs). A v* tag exists before the
 // release job has uploaded the assets, so between the tag and the published release that download is a 404. Before the
 // server step the app asks the GitHub API whether the release of the tag is published and lists the .deb and
 // SHA256SUMS, and otherwise stops with a plain message.
@@ -96,7 +96,7 @@ func (w *wizard) releaseGate(next func(context.Context) (bool, error)) func(cont
 			if api == "" {
 				api = releaseAPI
 			}
-			if checkReleasePublished(ctx, api, repo, tag, "vibechat-server-linux-amd64.deb", "SHA256SUMS") == releaseMissing {
+			if checkReleasePublished(ctx, api, repo, tag, "factory-server-linux-amd64.deb", "SHA256SUMS") == releaseMissing {
 				return false, errors.New(notPublishedMessage(tag))
 			}
 		}

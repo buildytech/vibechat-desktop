@@ -15,7 +15,7 @@ func provisionManager(t *testing.T) (*Manager, *bytes.Buffer, *sync.Mutex) {
 	var log bytes.Buffer
 	var mu sync.Mutex
 	m, err := New(Options{
-		DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.1.7", AppProtocol: 1, MinServerProtocol: 1, Prefix: "/runtime/v1",
+		DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.1.7", AppProtocol: 1, MinServerProtocol: 1, Prefix: "/v1",
 		Log: func(s string) { mu.Lock(); log.WriteString(s + "\n"); mu.Unlock() },
 	})
 	if err != nil {
@@ -28,7 +28,7 @@ func post(t *testing.T, m *Manager, body string) (int, Provision) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	h := m.Middleware(http.NotFoundHandler())
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/runtime/v1/desktop/provision", strings.NewReader(body)))
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/desktop/provision", strings.NewReader(body)))
 	var p Provision
 	_ = json.Unmarshal(rec.Body.Bytes(), &p)
 	return rec.Code, p

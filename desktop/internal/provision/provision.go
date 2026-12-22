@@ -7,12 +7,12 @@
 //	incus      Incus from Debian (`incus admin init --minimal`: no network listener, the app never gets the Incus API)
 //	container  bridge vibechatbr0 (IPv4 only), profile vibechat (2 CPU, 4 GiB, 15 GiB, security.nesting, proxy
 //	           devices 127.0.0.1:18120/18121 on the host), an unprivileged images:debian/13 container
-//	server     the vibechat-server .deb and the pinned Bun, both sha256 checked on the host, installed in the container
-//	edition    optional: the configurator's edition.json and its keys (stdin) -> `vibechat-server edition apply`
+//	server     the factory-server .deb and the pinned Bun, both sha256 checked on the host, installed in the container
+//	edition    optional: the configurator's edition.json and its keys (stdin) -> `factory-server edition apply`
 //	           (contour.json, keys in the data folder's credentials, the pinned Node and Pi); none: nothing to do
 //	egress     Incus network ACL on vibechatbr0: egress only to the resolved IPs of Cursor, npm and Bun (GitHub
 //	           releases), refreshed every 10 minutes, the names pinned in the container's /etc/hosts
-//	token      `vibechat-server token new` in the container; the token goes to the app's keychain (Hooks), never
+//	token      `factory-server token new` in the container; the token goes to the app's keychain (Hooks), never
 //	           to argv, logs or events
 //	tunnel     host user vibechat-tunnel (no shell), the app's key with restrict,port-forwarding,permitopen
 //	verify     a new SSH connection with the app's key and the pinned host key: hello and a ticket; snapshot
@@ -119,7 +119,7 @@ type Config struct {
 	// /root/.ssh/authorized_keys (installed before the lockdown); AdminKey the public line of the app's admin key for
 	// root (ADR 0006: its private half is in the app's age vault), installed next to RootKey.
 	AppKey, RootKey, AdminKey string
-	// DebURL and SumsURL: the vibechat-server .deb and the SHA256SUMS listing it (checked on the host).
+	// DebURL and SumsURL: the factory-server .deb and the SHA256SUMS listing it (checked on the host).
 	DebURL, SumsURL string
 	// RollbackAfter: the lockdown safety net (default 5 minutes).
 	RollbackAfter time.Duration
@@ -137,8 +137,8 @@ type Config struct {
 
 // Release assets of an app version (the server's protocol matches the app's).
 func ReleaseURLs(version string) (deb, sums string) {
-	base := "https://github.com/buildytech/vibechat-desktop/releases/download/v" + strings.TrimPrefix(version, "v") + "/"
-	return base + "vibechat-server-linux-amd64.deb", base + "SHA256SUMS"
+	base := "https://github.com/buildytech/factory/releases/download/v" + strings.TrimPrefix(version, "v") + "/"
+	return base + "factory-server-linux-amd64.deb", base + "SHA256SUMS"
 }
 
 func (c *Config) defaults() error {

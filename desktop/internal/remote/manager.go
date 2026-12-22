@@ -1,12 +1,12 @@
-// Package remote connects the desktop app to the owner's vibechat-server over SSH built into the app
+// Package remote connects the desktop app to the owner's factory-server over SSH built into the app
 // (golang.org/x/crypto/ssh): the app's ed25519 key and the host token live in the OS keychain, the server's host key
 // is pinned on the first connect (trust on first use) and checked strictly afterwards. The Go side buys a one-time
 // ticket with the host token (Bearer, never in the webview) and moves the window to http://127.0.0.1:<L> (a local
 // reverse proxy through the tunnel) at /auth/session?ticket=…; the preview gateway's port is forwarded as the same
 // port on 127.0.0.1 and [::1], so http://<id>.preview.localhost:<port> reaches it.
 //
-// The Studio's GET/PUT/DELETE /runtime/v1/desktop/connection (HOST_DESKTOP_ROUTES) are answered here in both modes:
-// by Middleware in the app's own origin, by the proxy in the server's. A vibechat-server alone answers 404.
+// The Studio's GET/PUT/DELETE /v1/desktop/connection (HOST_DESKTOP_ROUTES) are answered here in both modes:
+// by Middleware in the app's own origin, by the proxy in the server's. A factory-server alone answers 404.
 package remote
 
 import (
@@ -23,8 +23,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/buildytech/vibechat-desktop/protocol/auth"
 )
 
 // Problem codes (DesktopProblemCodeSchema).
@@ -51,7 +49,7 @@ type Options struct {
 	AppVersion        string
 	AppProtocol       int
 	MinServerProtocol int
-	Prefix            string // "/runtime/v1"
+	Prefix            string // APIPrefix
 	SessionPath       string // "/auth/session"
 	TicketParam       string // "ticket"
 	// PreviewPortPerProject: the webview does not resolve *.preview.localhost (WKWebView): every preview gets a
@@ -335,7 +333,7 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	if token == "" {
 		saved2, err := m.o.Creds.Get(m.tokenFor(next.ID))
 		if err != nil || (!multi && (old == nil || old.Address != addr)) || (multi && saved == nil) {
-			m.setProblem(ProblemBadInput, "paste the host token (sudo -u vibechat vibechat-server token new on the server)")
+			m.setProblem(ProblemBadInput, "paste the host token (sudo -u vibechat factory-server token new on the server)")
 			return
 		}
 		token = strings.TrimSpace(saved2)
@@ -394,7 +392,7 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	}
 	hello, err := s.hello(ctx, m.o.Prefix)
 	if err != nil {
-		fail(ProblemUnreachable, "the SSH tunnel works, vibechat-server does not answer on "+ServerAPI+": "+err.Error(), false)
+		fail(ProblemUnreachable, "the SSH tunnel works, factory-server does not answer on "+ServerAPI+": "+err.Error(), false)
 		return
 	}
 	sv := &ServerView{Version: hello.ServerVersion, Protocol: hello.Protocol, MinClientProtocol: hello.MinClientProtocol, InstanceID: hello.InstanceID}
@@ -437,7 +435,7 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	m.mu.Lock()
 	m.sess, m.sessID, m.origin, m.problem = s, next.ID, origin, nil
 	m.mu.Unlock()
-	m.o.Log(fmt.Sprintf("remote: connected to %s (vibechat-server %s, protocol %d) at %s", addr, hello.ServerVersion, hello.Protocol, origin))
+	m.o.Log(fmt.Sprintf("remote: connected to %s (factory-server %s, protocol %d) at %s", addr, hello.ServerVersion, hello.Protocol, origin))
 	u := origin + m.o.SessionPath + "?" + url.Values{m.o.TicketParam: {ticket}}.Encode()
 	go m.o.Navigate(u)
 }
@@ -454,12 +452,12 @@ func (m *Manager) Open(ctx context.Context, route string) {
 		m.o.Navigate("/")
 		return
 	}
-	route = auth.SafeNext(route)
+	route = SafeNext(route)
 	token, err := m.sessionToken()
 	if err == nil {
 		var ticket string
 		if ticket, err = s.ticket(ctx, m.o.Prefix, strings.TrimSpace(token)); err == nil {
-			m.o.Navigate(origin + m.o.SessionPath + "?" + url.Values{m.o.TicketParam: {ticket}, auth.NextParam: {route}}.Encode())
+			m.o.Navigate(origin + m.o.SessionPath + "?" + url.Values{m.o.TicketParam: {ticket}, NextParam: {route}}.Encode())
 			return
 		}
 	}

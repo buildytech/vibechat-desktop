@@ -13,9 +13,9 @@ import (
 	"strings"
 )
 
-// The project's ZIP from the server's Studio (POST /runtime/v1/desktop/archive, DesktopArchiveInputSchema): the app's
+// The project's ZIP from the server's Studio (POST /v1/desktop/archive, DesktopArchiveInputSchema): the app's
 // webviews do not all save downloads (WKWebView in Wails has no download delegate), so the app asks where to save
-// (Options.SaveAs, the system's Save dialog) and writes GET /projects/:id/archive.zip there through the tunnel, with
+// (Options.SaveAs, the system's Save dialog) and writes GET /v1/workspaces/{workspaceId}/archive.zip there through the tunnel, with
 // the window's own session cookie. Only the proxy answers it (a window signed in to the server).
 
 // ArchiveInput is DesktopArchiveInputSchema.
@@ -67,7 +67,7 @@ func (m *Manager) serveArchive(w http.ResponseWriter, r *http.Request, s *sessio
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "This app cannot save files"})
 		return
 	}
-	m.saveFromServer(w, r, s, "/projects/"+url.PathEscape(in.ProjectID)+"/archive.zip", "project.zip", "archive of "+in.ProjectID)
+	m.saveFromServer(w, r, s, "/workspaces/"+url.PathEscape(in.ProjectID)+"/archive.zip", "project.zip", "archive of "+in.ProjectID)
 }
 
 // saveFromServer asks where to save (Options.SaveAs) and writes the server's ZIP at path (relative to the seam

@@ -1,4 +1,4 @@
-// Package applog is the log file of the desktop app and vibechat-server: <data>/logs/<name>, synced line by line.
+// Package applog is the log file of the desktop app and factory-server: <data>/logs/<name>, synced line by line.
 package applog
 
 import (

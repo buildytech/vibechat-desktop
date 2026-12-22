@@ -32,13 +32,13 @@ func TestDomainRoute(t *testing.T) {
 		`{`: 400,
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("POST", "/runtime/v1/desktop/domain", strings.NewReader(body)))
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/desktop/domain", strings.NewReader(body)))
 		if rec.Code != want {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/runtime/v1/desktop/domain", nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/desktop/domain", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"state":"idle"`) {
 		t.Errorf("GET: %d %s", rec.Code, rec.Body)
 	}

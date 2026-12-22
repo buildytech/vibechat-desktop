@@ -21,13 +21,11 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/buildytech/vibechat-desktop/protocol/auth"
 )
 
 const testToken = "test-host-token-0123456789abcdef"
 
-// fakeServer is vibechat-server's HTTP surface with its real auth (auth.TokenAuth + auth.Middleware): public hello,
+// fakeServer is factory-server's HTTP surface with its real auth (auth.TokenAuth + auth.Middleware): public hello,
 // Bearer → ticket → session cookie, the Studio page and an authenticated seam route.
 func fakeServer(t *testing.T, minClient, previewPort int, legacy303 bool) *httptest.Server {
 	return fakeServerWithToken(t, testToken, minClient, previewPort, legacy303)
@@ -37,12 +35,12 @@ func fakeServer(t *testing.T, minClient, previewPort int, legacy303 bool) *httpt
 func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, legacy303 bool) *httptest.Server {
 	t.Helper()
 	testToken := tok
-	ta := auth.NewTokenAuth(testToken)
+	ta := newFakeTokenAuth(testToken)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /runtime/v1/host/hello", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/host/hello", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"seam": "1", "serverVersion": "0.1.4", "instanceId": "inst-0123456789abcdef", "protocol": 1, "minClientProtocol": minClient, "previewPort": previewPort, "capabilities": map[string]any{}})
 	})
-	mux.HandleFunc("POST /runtime/v1/auth/ticket", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/auth/ticket", func(w http.ResponseWriter, r *http.Request) {
 		tk, exp, err := ta.IssueTicket(r)
 		if err != nil {
 			writeJSON(w, 401, map[string]string{"error": "no"})
@@ -50,10 +48,10 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		}
 		writeJSON(w, 200, map[string]string{"ticket": tk, "expiresAt": exp.Format(time.RFC3339)})
 	})
-	mux.HandleFunc("GET /runtime/v1/projects", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, []map[string]any{{"id": "abc123", "preview_url": "http://abc123.preview.localhost:" + strconv.Itoa(previewPort) + "/"}})
 	})
-	mux.HandleFunc("GET /runtime/v1/projects/{id}/archive.zip", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/workspaces/{id}/archive.zip", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("id") != "abc123" {
 			writeJSON(w, 404, map[string]string{"error": "Project not found"})
 			return
@@ -62,13 +60,13 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		w.Header().Set("content-disposition", `attachment; filename="moy-lending.zip"`)
 		_, _ = io.WriteString(w, testZip)
 	})
-	mux.HandleFunc("GET /runtime/v1/host/diagnostics/report", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/host/diagnostics/report", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("content-type", "application/zip")
 		w.Header().Set("content-disposition", `attachment; filename="vibechat-report-20261204.zip"`)
 		_, _ = io.WriteString(w, testZip)
 	})
 	// The admin key handoff (a 0.2.17 server): Bearer only, the line and a newline, its sha256.
-	mux.HandleFunc("POST /runtime/v1/host/update", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/host/update", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testToken {
 			writeJSON(w, 401, map[string]string{"error": "Bearer only"})
 			return
@@ -79,14 +77,14 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		}
 		writeJSON(w, 200, map[string]any{"state": "requested", "current": "0.1.4", "requestedAt": time.Now().UnixMilli(), "at": time.Now().UTC().Format(time.RFC3339)})
 	})
-	mux.HandleFunc("GET /runtime/v1/host/update/status", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/host/update/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testToken {
 			writeJSON(w, 401, map[string]string{"error": "Bearer only"})
 			return
 		}
 		writeJSON(w, 200, map[string]any{"state": "up_to_date", "current": "0.1.4", "latest": "v0.1.4", "at": time.Now().UTC().Format(time.RFC3339)})
 	})
-	mux.HandleFunc("PUT /runtime/v1/host/admin-key", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /v1/host/admin-key", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testToken {
 			writeJSON(w, 401, map[string]string{"error": "Bearer only"})
 			return
@@ -98,10 +96,10 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		sum := sha256.Sum256([]byte(in.PublicKey + "\n"))
 		writeJSON(w, 200, map[string]string{"path": "/var/lib/vibechat/admin-key.pub", "sha256": hex.EncodeToString(sum[:])})
 	})
-	mux.HandleFunc("GET /runtime/v1/host/capabilities", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/host/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"seam": "1"})
 	})
-	mux.HandleFunc("GET /runtime/v1/events", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
 		w.WriteHeader(200)
 		_, _ = io.WriteString(w, "data: one\n\n")
@@ -119,9 +117,9 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		_, _ = io.WriteString(w, "<!doctype html><title>server studio</title>")
 	})
 	public := func(r *http.Request) bool {
-		return (r.URL.Path == "/runtime/v1/host/hello" && r.Method == http.MethodGet) || r.URL.Path == "/auth/session"
+		return (r.URL.Path == "/v1/host/hello" && r.Method == http.MethodGet) || r.URL.Path == "/auth/session"
 	}
-	srv := httptest.NewServer(auth.Middleware(ta, "/runtime/v1", public, mux))
+	srv := httptest.NewServer(ta.middleware("/v1", public, mux))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -197,7 +195,7 @@ func newRigWith(t *testing.T, minClient int, legacy303 bool) *rig {
 func (r *rig) manager() *Manager {
 	m, err := New(Options{
 		DataDir: r.data, Creds: r.creds, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/runtime/v1", SessionPath: "/auth/session", TicketParam: "ticket",
+		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket",
 		Navigate:              func(u string) { r.nav <- u },
 		PreviewPortPerProject: perProject,
 		Log:                   func(s string) { r.t.Log(s) },
@@ -236,7 +234,7 @@ func signIn(t *testing.T, c *http.Client, u, origin string) {
 	}
 	page, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != 200 || !strings.Contains(string(page), auth.SignedInHTML) {
+	if res.StatusCode != 200 || !strings.Contains(string(page), SignedInHTML) {
 		t.Fatalf("sign-in page: %d %q", res.StatusCode, page)
 	}
 	res, err = c.Get(origin + "/")
@@ -297,24 +295,24 @@ func TestTicketFlowThroughTheTunnel(t *testing.T) {
 	if res, err := http.Get(u); err != nil || res.StatusCode != 401 {
 		t.Fatalf("ticket reuse: %v %v", res.StatusCode, err)
 	}
-	if code, _ := getJSON(t, c, "GET", origin+"/runtime/v1/host/capabilities", nil); code != 200 {
+	if code, _ := getJSON(t, c, "GET", origin+"/v1/host/capabilities", nil); code != 200 {
 		t.Fatalf("capabilities with the session: %d", code)
 	}
-	if code, _ := getJSON(t, http.DefaultClient, "GET", origin+"/runtime/v1/host/capabilities", nil); code != 401 {
+	if code, _ := getJSON(t, http.DefaultClient, "GET", origin+"/v1/host/capabilities", nil); code != 401 {
 		t.Fatalf("capabilities without the session: %d", code)
 	}
-	code, body := getJSON(t, c, "GET", origin+"/runtime/v1/desktop/connection", nil)
+	code, body := getJSON(t, c, "GET", origin+"/v1/desktop/connection", nil)
 	if code != 200 || body["mode"] != "remote" {
 		t.Fatalf("desktop connection through the proxy: %d %v", code, body)
 	}
-	if code, _ := getJSON(t, http.DefaultClient, "GET", origin+"/runtime/v1/desktop/connection", nil); code != 401 {
+	if code, _ := getJSON(t, http.DefaultClient, "GET", origin+"/v1/desktop/connection", nil); code != 401 {
 		t.Fatalf("desktop route without the session: %d", code)
 	}
-	if code, _ := getJSON(t, c, "GET", origin+"/runtime/v1/desktop/connection", map[string]string{"Origin": "http://evil.example"}); code != 403 {
+	if code, _ := getJSON(t, c, "GET", origin+"/v1/desktop/connection", map[string]string{"Origin": "http://evil.example"}); code != 403 {
 		t.Fatalf("cross-origin desktop route: %d", code)
 	}
 	// SSE is streamed, not buffered.
-	res, err := c.Get(origin + "/runtime/v1/events")
+	res, err := c.Get(origin + "/v1/events")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +462,7 @@ func TestKeychain(t *testing.T) {
 		t.Fatal("locked keychain accepted")
 	}
 	dir := t.TempDir()
-	m, _ := New(Options{DataDir: dir, Creds: bad, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1, Prefix: "/runtime/v1"})
+	m, _ := New(Options{DataDir: dir, Creds: bad, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1, Prefix: "/v1"})
 	if c := m.Connection(); c.SSHPublicKey != "" {
 		t.Fatal("key without a keychain")
 	}
@@ -542,28 +540,28 @@ func TestReconnectAfterDrop(t *testing.T) {
 	signIn(t, c, u, origin)
 	r.sshd.dropAll()
 	time.Sleep(200 * time.Millisecond)
-	if code, _ := getJSON(t, c, "GET", origin+"/runtime/v1/host/capabilities", nil); code != 200 {
+	if code, _ := getJSON(t, c, "GET", origin+"/v1/host/capabilities", nil); code != 200 {
 		t.Fatalf("after drop: %d", code)
 	}
 }
 
 func TestLocalMiddleware(t *testing.T) {
-	m, _ := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1, Prefix: "/runtime/v1"})
+	m, _ := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1, Prefix: "/v1"})
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })
 	h := m.Middleware(next)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/runtime/v1/desktop/connection", nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/desktop/connection", nil))
 	var c Connection
 	if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil || c.Mode != "local" || !strings.HasPrefix(c.SSHPublicKey, "ssh-ed25519 ") || c.AppProtocol != 1 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/runtime/v1/projects", nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/projects", nil))
 	if rec.Code != 299 {
 		t.Fatal("other routes not passed on")
 	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("PUT", "/runtime/v1/desktop/connection", strings.NewReader("{")))
+	h.ServeHTTP(rec, httptest.NewRequest("PUT", "/v1/desktop/connection", strings.NewReader("{")))
 	if rec.Code != 400 {
 		t.Fatalf("bad json: %d", rec.Code)
 	}
@@ -614,7 +612,7 @@ func TestPreviewPortPerProject(t *testing.T) {
 	origin := u[:strings.Index(u, "/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
-	res, err := c.Get(origin + "/runtime/v1/projects")
+	res, err := c.Get(origin + "/v1/projects")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,7 +646,7 @@ func TestPreviewPortPerProject(t *testing.T) {
 		t.Fatalf("unknown origin on the gateway port: %q", got)
 	}
 	// The same list again: the same local origin.
-	res, _ = c.Get(origin + "/runtime/v1/projects")
+	res, _ = c.Get(origin + "/v1/projects")
 	_ = json.NewDecoder(res.Body).Decode(&list)
 	res.Body.Close()
 	if strings.TrimSuffix(list[0]["preview_url"], "/") != local {
@@ -659,7 +657,7 @@ func TestPreviewPortPerProject(t *testing.T) {
 // TestStartResumeShowsConnecting: the start-up reconnect is visible at once (the start screen shows "Connecting…")
 // and ends with the problem when the server does not answer.
 func TestStartResumeShowsConnecting(t *testing.T) {
-	m, err := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, Prefix: "/runtime/v1"})
+	m, err := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, Prefix: "/v1"})
 	if err != nil {
 		t.Fatal(err)
 	}

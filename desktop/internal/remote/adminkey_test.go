@@ -94,7 +94,7 @@ func TestAdminKeyFlow(t *testing.T) {
 	origin := u[:strings.Index(u, "/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
-	base := origin + "/runtime/v1/desktop/admin-key"
+	base := origin + "/v1/desktop/admin-key"
 
 	if code, out := getJSON(t, c, "GET", base, nil); code != 200 || out["state"] != "none" {
 		t.Fatalf("state: %d %v", code, out)
@@ -155,20 +155,20 @@ func TestAdminKeyFlow(t *testing.T) {
 
 	// The report through the tunnel.
 	choose = filepath.Join(dir, "report.zip")
-	if code, out := postJSON(t, c, origin+"/runtime/v1/desktop/report", `{}`, nil); code != 200 || out["saved"] != true {
+	if code, out := postJSON(t, c, origin+"/v1/desktop/report", `{}`, nil); code != 200 || out["saved"] != true {
 		t.Fatalf("report: %d %v", code, out)
 	}
 
 	// The start screen (not connected): the key's state and export are the app's; the report needs the server.
 	r.m.Disconnect(false)
 	local := httpTestMiddleware(r.m)
-	if code, body := local("GET", "/runtime/v1/desktop/admin-key"); code != 200 || !strings.Contains(body, `"state":"ready"`) {
+	if code, body := local("GET", "/v1/desktop/admin-key"); code != 200 || !strings.Contains(body, `"state":"ready"`) {
 		t.Fatalf("local state: %d %s", code, body)
 	}
-	if code, _ := local("POST", "/runtime/v1/desktop/admin-key"); code != http.StatusConflict {
+	if code, _ := local("POST", "/v1/desktop/admin-key"); code != http.StatusConflict {
 		t.Fatalf("local create: %d", code)
 	}
-	if code, _ := local("POST", "/runtime/v1/desktop/report"); code != http.StatusConflict {
+	if code, _ := local("POST", "/v1/desktop/report"); code != http.StatusConflict {
 		t.Fatalf("local report: %d", code)
 	}
 }

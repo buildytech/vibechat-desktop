@@ -29,7 +29,7 @@ func InlineScriptHashes(site fs.FS) []string {
 	return out
 }
 
-// CSP is the Content-Security-Policy of the Studio served by vibechat-server: scripts only from the bundle (and the
+// CSP is the Content-Security-Policy of the Studio served by factory-server: scripts only from the bundle (and the
 // hashed theme snippet), API calls only to the same origin, frames only to the preview origins in frameSrc, no
 // plugins, no <base>, forms only to the same origin, and the Studio itself never framed by another site. Styles keep
 // 'unsafe-inline' (React style attributes and the user's skin CSS); images may come from https (project content).

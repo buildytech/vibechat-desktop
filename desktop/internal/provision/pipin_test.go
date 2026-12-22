@@ -1,28 +1,18 @@
 package provision
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
+
+	"github.com/buildytech/vibechat-desktop/internal/manifest"
 )
 
-// The Edition step downloads on the host exactly the Node and Pi the server checks (pi.lock.json).
-func TestPiPinsMatchTheServer(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "server", "internal", "codingagent", "pi", "pi.lock.json"))
-	if err != nil {
-		t.Fatal(err)
+// The Edition step downloads on the host the exact Node and Pi pinned in toolchains.manifest.json.
+func TestPiPinsMatchManifest(t *testing.T) {
+	m := manifest.MustDefault()
+	if m.Runtimes.Pi == nil || m.Runtimes.Pi.NodeRuntime == nil {
+		t.Fatal("manifest lacks runtimes.pi or nodeRuntime")
 	}
-	var l struct {
-		Tarball     string `json:"tarball"`
-		NodeRuntime struct {
-			URL string `json:"url"`
-		} `json:"nodeRuntime"`
-	}
-	if err := json.Unmarshal(raw, &l); err != nil {
-		t.Fatal(err)
-	}
-	if l.Tarball != PiURL || l.NodeRuntime.URL != NodeURL {
-		t.Fatalf("pi.lock.json %s / %s, provision %s / %s", l.Tarball, l.NodeRuntime.URL, PiURL, NodeURL)
+	if m.Runtimes.Pi.Tarball != PiURL || m.Runtimes.Pi.NodeRuntime.URL != NodeURL {
+		t.Fatalf("manifest %s / %s, provision %s / %s", m.Runtimes.Pi.Tarball, m.Runtimes.Pi.NodeRuntime.URL, PiURL, NodeURL)
 	}
 }

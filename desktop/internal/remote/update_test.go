@@ -17,7 +17,7 @@ func TestUpdateNowFlow(t *testing.T) {
 	origin := u[:strings.Index(u, "/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
-	base := origin + "/runtime/v1/desktop/update"
+	base := origin + "/v1/desktop/update"
 
 	code, out := getJSON(t, c, "GET", base, nil)
 	if code != 200 || out["supported"] != true || out["state"] != "up_to_date" || out["command"] != UpdateCommand || out["serverVersion"] != "0.1.4" {
@@ -32,12 +32,12 @@ func TestUpdateNowFlow(t *testing.T) {
 	}
 
 	// Local mode (the start screen): 409, not connected.
-	m, err := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, Prefix: "/runtime/v1"})
+	m, err := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, Prefix: "/v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	call := httpTestMiddleware(m)
-	if code, body := call("POST", "/runtime/v1/desktop/update"); code != http.StatusConflict || !strings.Contains(body, "connect") {
+	if code, body := call("POST", "/v1/desktop/update"); code != http.StatusConflict || !strings.Contains(body, "connect") {
 		t.Fatalf("local: %d %s", code, body)
 	}
 }

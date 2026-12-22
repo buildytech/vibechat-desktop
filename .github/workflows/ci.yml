@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # The desktop app (desktop/): a window to the owner's vibechat-server, no local agent. Start screen from the pinned
+  # The desktop app (desktop/): a window to the owner's factory-server, no local agent. Start screen from the pinned
   # studio (build:shell), the app's tests, the build, the check that it links no server or agent code, installers.
   build:
     strategy:
@@ -24,7 +24,7 @@ jobs:
       run:
         shell: bash
     steps:
-      # The submodules (buildytech/studio, buildytech/templates) are public: the job token is enough.
+      # The submodule (buildytech/studio) is public: the job token is enough.
       - uses: actions/checkout@v4
         with:
           submodules: true
@@ -41,12 +41,12 @@ jobs:
       - name: Start screen from the pinned studio submodule (build:shell)
         run: bash scripts/build-shell.sh
       - name: Vet
-        run: go vet ./ ./protocol/... ./internal/... ./desktop/...
+        run: go vet ./ ./internal/... ./desktop/...
       - name: Tests (the app, its contract, the shared packages)
-        run: go test -count=1 -v ./ ./protocol/... ./internal/... ./desktop/...
+        run: go test -count=1 -race -v ./ ./internal/... ./desktop/...
       - name: Desktop build
         run: go build -ldflags "-X github.com/buildytech/vibechat-desktop/internal/appid.Version=$VIBECHAT_VERSION" -o bin/vibechat ./desktop/cmd/vibechat
-      # No local agent in the app: the Go packages it links (only desktop/, protocol/ and four shared ones) and the
+      # No local agent in the app: the Go packages it links (only desktop/ and shared internal/ packages) and the
       # binary itself (no bridge, sandbox, hook, templates or server markers).
       - name: No local agent in the desktop build
         run: |
@@ -124,154 +124,14 @@ jobs:
           path: dist/
           retention-days: 14
 
-  # vibechat-server (server/): the Studio from the pinned studio submodule, the server's tests (the host seam contract,
+  # factory-server (server/): the Studio from the pinned studio submodule, the server's tests (the host seam contract,
   # the agent, templates, previews), project creation with the oldest and the current Bun, the agent runtime
   # (cursor-sdk-bridge on the Bun baseline build, checked statically and under QEMU without AVX2) and the .deb.
-  server:
-    runs-on: ubuntu-24.04
-    env:
-      VIBECHAT_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.2.47' }}
-    # Managed mode (ADR 0017): the provisioning, copy and switch tests run against a throwaway PostgreSQL 17.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-only-throwaway
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-      - name: Studio from the pinned studio submodule
-        run: bash scripts/build-frontend.sh
-      - name: Vet
-        run: go vet ./server/...
-      - name: Tests (unit, host seam contract, managed mode on PostgreSQL)
-        env:
-          VIBECHAT_TEST_POSTGRES_ADMIN_URL: postgres://postgres:ci-only-throwaway@127.0.0.1:5432/postgres?sslmode=disable
-        run: go test -count=1 -v ./server/...
-      # Project creation e2e (templates.Scaffold + host.InstallDeps, the server's code) with the oldest supported Bun
-      # and the current one, under a parent folder with spaces and Cyrillic.
-      - name: Templates install e2e (Bun 1.3.3)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.3
-      - name: Templates install e2e run (Bun 1.3.3)
-        run: |
-          bun --version
-          d="$RUNNER_TEMP/"$'\xd0\x9f\xd1\x80\xd0\xbe\xd1\x84\xd0\xb8\xd0\xbb\xd1\x8c\x20\xd0\xbf\xd0\xbe\xd0\xbb\xd1\x8c\xd0\xb7\xd0\xbe\xd0\xb2\xd0\xb0\xd1\x82\xd0\xb5\xd0\xbb\xd1\x8f'"/VibeChat 133"  # a non-ASCII folder name (Cyrillic, UTF-8 bytes)
-          mkdir -p "$d"
-          VIBECHAT_E2E_INSTALL=1 VIBECHAT_E2E_DIR="$d" go test -count=1 -v -run TestTemplatesInstallE2E ./server
-      - name: Templates install e2e (current Bun)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-      - name: Templates install e2e run (current Bun)
-        run: |
-          bun --version
-          d="$RUNNER_TEMP/"$'\xd0\x9f\xd1\x80\xd0\xbe\xd1\x84\xd0\xb8\xd0\xbb\xd1\x8c\x20\xd0\xbf\xd0\xbe\xd0\xbb\xd1\x8c\xd0\xb7\xd0\xbe\xd0\xb2\xd0\xb0\xd1\x82\xd0\xb5\xd0\xbb\xd1\x8f'"/VibeChat 144"  # a non-ASCII folder name (Cyrillic, UTF-8 bytes)
-          mkdir -p "$d"
-          VIBECHAT_E2E_INSTALL=1 VIBECHAT_E2E_DIR="$d" go test -count=1 -v -run TestTemplatesInstallE2E ./server
-      # Go templ: the pinned Go through the server's own ensure-go (size + SHA-256), then the templ template from its
-      # checked layer (scaffold + go mod download) and a Chat templ ZIP per preset imported, built and previewed.
-      - name: Go templ e2e (pinned Go via ensure-go; template, import, build, preview)
-        run: |
-          go run ./server/cmd/vibechat-server ensure-go --root "$RUNNER_TEMP/go"
-          export PATH="$RUNNER_TEMP/go/bin:$PATH" VIBECHAT_GO_CACHE="$RUNNER_TEMP/vibechat-go"
-          go version
-          VIBECHAT_E2E_INSTALL=1 VIBECHAT_E2E_GO=1 go test -count=1 -v -timeout 40m -run 'TestTemplatesInstallE2E/templ|TestTemplImportPreviewE2E' ./server
-      - name: Server build (server/cmd/vibechat-server, net/http)
-        run: go build -ldflags "-X github.com/buildytech/vibechat-desktop/internal/appid.Version=$VIBECHAT_VERSION" -o bin/vibechat-server-check ./server/cmd/vibechat-server
-      - name: Packaging tools (the wails3 CLI without cgo, no GTK here; its nfpm packs the .deb)
-        run: |
-          CGO_ENABLED=0 go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
-          sudo apt-get update && sudo apt-get install -y dpkg-dev file >/dev/null
-      - name: Agent runtime (server/cmd/fetch-bridge, server/bridge.lock.json)
-        run: go run ./server/cmd/fetch-bridge -out bin/bridge -cache "${BRIDGE_CACHE:-.bridge-cache}"
-      # x64 bridges are recompiled on the Bun baseline runtime (baselineRuntime in the lock): the upstream build needs
-      # AVX2 and dies with SIGILL on older CPUs. Static check: manifest runtime bun-*-baseline, machine code identical
-      # to the pinned baseline Bun.
-      - name: Bridge is the Bun baseline build (x64)
-        run: go run ./server/cmd/fetch-bridge -verify bin/bridge -cache "${BRIDGE_CACHE:-.bridge-cache}"
-      # Dynamic check on a CPU without AVX/AVX2: QEMU user mode, -cpu Nehalem-v2, bridge until ready, the sandbox
-      # helper and rg; the upstream AVX2 bridge as the control must hit SIGILL there.
-      - name: Bridge without AVX2 (QEMU -cpu Nehalem-v2)
-        run: |
-          sudo apt-get install -y qemu-user >/dev/null
-          bash scripts/bridge-qemu-smoke.sh bin/bridge "${BRIDGE_CACHE:-.bridge-cache}/cursor-sdk-bridge-standalone-linux-x64.tar.gz"
-      # The server .deb: /usr/lib/vibechat-server + systemd units (vibechat-server, vibechat-update.timer).
-      - name: Server package (scripts/package-server.sh)
-        run: |
-          export VIBECHAT_VERSION="${VIBECHAT_VERSION#v}"
-          bash scripts/package-server.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vibechat-server
-          path: dist/vibechat-server-linux-amd64.deb
-          if-no-files-found: error
-          retention-days: 14
-
-  # The server .deb on Debian 13 (the only supported server OS): a Debian 13 Incus VM (real Debian kernel, systemd)
-  # with the install + auth smoke and the SDK sandbox preflight required, then an Incus container inside it like a
-  # user's server (scripts/ci-server-debian.sh). The .deb comes from the server job.
-  server-debian:
-    needs: server
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # The desktop's Go packages embed the pinned seam contract (third_party/studio); templates are not needed.
-      - name: Studio submodule (the seam contract)
-        run: git submodule update --init --depth 1 third_party/studio
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: actions/download-artifact@v4
-        with:
-          name: vibechat-server
-          path: dist
-      - name: Server on Debian 13 (Incus VM, the desktop SSH connection e2e, then an Incus container inside it)
-        run: bash scripts/ci-server-debian.sh dist/vibechat-server-linux-amd64.deb
-
-  # The setup wizard of a user's server end to end (scripts/ci-provision-e2e.sh): a fresh Debian 13 Incus VM with
-  # sshd and a root password like a VPS; the wizard runs twice (lockdown rollback without a confirmation, then the
-  # rerun skipping what is done), then limits, egress allowlist, keys-only sshd and the app's connection are checked.
-  provision-debian:
-    needs: server
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # The desktop's Go packages embed the pinned seam contract (third_party/studio); templates are not needed.
-      - name: Studio submodule (the seam contract)
-        run: git submodule update --init --depth 1 third_party/studio
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: actions/download-artifact@v4
-        with:
-          name: vibechat-server
-          path: dist
-      - name: Setup wizard on a Debian 13 VPS (Incus VM)
-        run: bash scripts/ci-provision-e2e.sh dist/vibechat-server-linux-amd64.deb
 
   # Tag v* → GitHub Release with stable asset names and body from docs/releases/<tag>.md, so
   # https://github.com/buildytech/vibechat-desktop/releases/latest/download/<name> always points at the newest build.
   release:
-    needs: [build, server, server-debian, provision-debian]
+    needs: [build]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -283,17 +143,13 @@ jobs:
           pattern: vibechat-installer-*
           path: dist
           merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: vibechat-server
-          path: dist
       # Body is docs/releases/<tag>.md only; a missing file fails the job before publish.
       - name: Release notes
         run: |
           set -euo pipefail
           notes="docs/releases/${GITHUB_REF_NAME}.md"
           [ -f "$notes" ] || { echo "release: missing $notes — add the notes file for this tag before publishing" >&2; exit 1; }
-      # SHA256SUMS of every asset: vibechat-server update checks the server .deb against it before dpkg -i.
+      # SHA256SUMS of every asset: factory-server update checks the server .deb against it before dpkg -i.
       # One list (assets.txt) is both what SHA256SUMS covers and what gets uploaded: the names must match exactly.
       - name: SHA256SUMS
         run: |
@@ -336,3 +192,4 @@ jobs:
           diff <(awk '{print $2}' SHA256SUMS | sort) ../published.txt || { echo "release: SHA256SUMS names differ from the published assets" >&2; exit 1; }
           diff <(ls | grep -vx SHA256SUMS | sort) ../published.txt || { echo "release: downloaded files differ" >&2; exit 1; }
           sha256sum -c --strict SHA256SUMS
+
