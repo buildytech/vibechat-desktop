@@ -135,9 +135,19 @@ type Config struct {
 	DomainSetup *DomainSetup
 }
 
-// Release assets of an app version (the server's protocol matches the app's).
+// LatestReleaseURLs returns the stable GitHub Release URLs for the latest buildytech/factory release.
+func LatestReleaseURLs() (deb, sums string) {
+	const base = "https://github.com/buildytech/factory/releases/latest/download/"
+	return base + "factory-server-linux-amd64.deb", base + "SHA256SUMS"
+}
+
+// Release assets of a factory-server version (empty or "latest" uses the latest published buildytech/factory release).
 func ReleaseURLs(version string) (deb, sums string) {
-	base := "https://github.com/buildytech/factory/releases/download/v" + strings.TrimPrefix(version, "v") + "/"
+	v := strings.TrimSpace(version)
+	if v == "" || strings.EqualFold(v, "latest") {
+		return LatestReleaseURLs()
+	}
+	base := "https://github.com/buildytech/factory/releases/download/v" + strings.TrimPrefix(v, "v") + "/"
 	return base + "factory-server-linux-amd64.deb", base + "SHA256SUMS"
 }
 

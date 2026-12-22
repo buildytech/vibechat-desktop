@@ -83,7 +83,7 @@ func (m *Manager) ProvisionPath() string { return m.o.Prefix + "/desktop/provisi
 func (m *Manager) provisionOptions() ProvisionOptions {
 	p := m.o.Provision
 	if p.DebURL == "" || p.SumsURL == "" {
-		p.DebURL, p.SumsURL = provision.ReleaseURLs(m.o.AppVersion)
+		p.DebURL, p.SumsURL = provision.LatestReleaseURLs()
 	}
 	if p.RollbackAfter <= 0 {
 		p.RollbackAfter = 5 * time.Minute
@@ -162,7 +162,7 @@ func (m *Manager) StartProvision(in ProvisionInput) (Provision, bool) {
 	}
 	rootKey := strings.TrimSpace(in.RootPublicKey)
 	m.mu.Lock()
-	if m.provRunning || m.edRunning || m.domRunning {
+	if m.provRunning || m.edRunning || m.domRunning || m.upgRunning {
 		p := copyProvision(*m.prov)
 		m.mu.Unlock()
 		p.Now = time.Now().UnixMilli()

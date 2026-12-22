@@ -340,7 +340,7 @@ func TestScriptsSayWhatTheArchitectureSays(t *testing.T) {
 	has("preflight:check", "nproc", "need=20480")
 	has("egress:apply", "security.acls.default.egress.action=reject", `destination_port: "443"`, "registry.npmjs.org", "api.cursor.com", "api2.cursor.sh", "bun.sh",
 		"OnUnitActiveSec=10min", "--mode 0644")
-	has("token:apply", "factory-server token new 2>/dev/null")
+	has("token:apply", "factory-server token new --label desktop 2>/dev/null")
 	has("tunnel:apply", `LINE='restrict,port-forwarding,permitopen="127.0.0.1:18120",permitopen="127.0.0.1:18121" ssh-ed25519 `, "--shell /usr/sbin/nologin")
 	has("lockdown:arm", "systemd-run", `SECS='300'`, `--on-active="${SECS}s"`, "nft delete table inet")
 	has("lockdown:apply", "nft -c -f", "jump wan", "tcp dport { $ports } accept", "LLMNR=no", "systemctl enable -q \"$FW_UNIT.service\"")

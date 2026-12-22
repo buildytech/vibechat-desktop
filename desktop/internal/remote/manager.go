@@ -144,6 +144,8 @@ type Manager struct {
 	edRunning   bool
 	domain      *DomainApply // Domain and HTTPS's current or last run (ADR 0028)
 	domRunning  bool
+	upgrade     *Upgrade // Start-window SSH server upgrade's current or last run
+	upgRunning  bool
 	// provisionConfirm replaces the lockdown confirmation (tests: a missing confirmation).
 	provisionConfirm func(context.Context) error
 
@@ -392,7 +394,17 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 	}
 	hello, err := s.hello(ctx, m.o.Prefix)
 	if err != nil {
-		fail(ProblemUnreachable, "the SSH tunnel works, factory-server does not answer on "+ServerAPI+": "+err.Error(), false)
+		var inc *incompatibleServerError
+		switch {
+		case errors.Is(err, ErrLegacyServer):
+			m.saveToken(next.ID, in.Token)
+			fail(ProblemServerOld, "legacy vibechat-server is running on "+ServerAPI+" and needs an update to factory-server; use Update server in the start window", false)
+		case errors.As(err, &inc):
+			m.saveToken(next.ID, in.Token)
+			fail(ProblemServerOld, fmt.Sprintf("incompatible server on %s (%s on %s/host/hello); use Update server in the start window to install factory-server", ServerAPI, inc.status, m.o.Prefix), false)
+		default:
+			fail(ProblemUnreachable, "the SSH tunnel works, factory-server does not answer on "+ServerAPI+": "+err.Error(), false)
+		}
 		return
 	}
 	sv := &ServerView{Version: hello.ServerVersion, Protocol: hello.Protocol, MinClientProtocol: hello.MinClientProtocol, InstanceID: hello.InstanceID}
@@ -632,6 +644,10 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 		}
 		if r.URL.Path == m.ProvisionPath() {
 			m.serveProvision(w, r)
+			return
+		}
+		if r.URL.Path == m.UpgradePath() {
+			m.serveUpgrade(w, r)
 			return
 		}
 		if m.isAdminKeyPath(r.URL.Path) {

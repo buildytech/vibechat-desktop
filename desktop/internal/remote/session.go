@@ -200,12 +200,46 @@ type Hello struct {
 	PreviewPort       int    `json:"previewPort"`
 }
 
+// ErrLegacyServer indicates that legacy vibechat-server is listening on ServerAPI (/runtime/v1/host/hello answered 200).
+var ErrLegacyServer = errors.New("legacy vibechat-server is running on " + ServerAPI)
+
+type incompatibleServerError struct {
+	status string
+}
+
+func (e *incompatibleServerError) Error() string {
+	return fmt.Sprintf("incompatible server responded with %s on /v1/host/hello", e.status)
+}
+
+func (s *session) probeLegacyHello(ctx context.Context) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ServerAPI+"/runtime/v1/host/hello", nil)
+	if err != nil {
+		return false
+	}
+	res, err := s.api().Do(req)
+	if err != nil {
+		return false
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+	_ = res.Body.Close()
+	return res.StatusCode == http.StatusOK
+}
+
 func (s *session) hello(ctx context.Context, prefix string) (Hello, error) {
 	var h Hello
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ServerAPI+prefix+"/host/hello", nil)
 	res, err := s.api().Do(req)
 	if err != nil {
 		return h, err
+	}
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusNotFound {
+		status := res.Status
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+		_ = res.Body.Close()
+		if s.probeLegacyHello(ctx) {
+			return h, fmt.Errorf("%w (GET %s/host/hello: %s; legacy /runtime/v1/host/hello: 200 OK)", ErrLegacyServer, prefix, status)
+		}
+		return h, &incompatibleServerError{status: status}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {

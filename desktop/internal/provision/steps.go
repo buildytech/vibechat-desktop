@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -409,9 +408,11 @@ ct sh -c "printf '%s\n' 'APT::Periodic::Update-Package-Lists \"1\";' 'APT::Perio
 # Go before the package: its postinstall (ensure-go) then finds the pinned toolchain in place.
 incus file push "$work/go.tgz" "$C/root/go.tgz"
 ct sh -c 'set -e; install -d -m 755 "$1"; rm -rf "$1/go.new"; install -d -m 755 "$1/go.new"; tar -xzf /root/go.tgz -C "$1/go.new" --no-same-owner; rm -rf "$1/go"; mv "$1/go.new/go" "$1/go"; rm -rf "$1/go.new" /root/go.tgz' sh "$GO_DIR"
+ct sh -c 'systemctl disable --now vibechat-server.service >/dev/null 2>&1 || true'
 incus file push "$work/factory-server-linux-amd64.deb" "$C/root/factory-server.deb"
 ct env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --reinstall /root/factory-server.deb >/dev/null
 ct rm -f /root/factory-server.deb
+ct sh -c 'install -d -m 755 /etc/factory; touch /etc/factory/factory-server.env; grep -v "^FACTORY_LISTEN=" /etc/factory/factory-server.env > /etc/factory/factory-server.env.tmp || true; echo "FACTORY_LISTEN=127.0.0.1:18120" >> /etc/factory/factory-server.env.tmp; mv /etc/factory/factory-server.env.tmp /etc/factory/factory-server.env'
 ct install -d -o vibechat -g vibechat -m 755 /var/lib/vibechat/.bun /var/lib/vibechat/.bun/bin
 incus file push --mode 0755 "$work/bun/bun-linux-x64-baseline/bun" "$C/var/lib/vibechat/.bun/bin/bun"
 ct chown vibechat:vibechat /var/lib/vibechat/.bun/bin/bun
@@ -602,7 +603,9 @@ exit 3
 
 // tokenApply's stdout is the token and nothing else.
 const tokenApply = `
-incus exec "$C" -- runuser -u vibechat -- env VIBECHAT_DATA_DIR=/var/lib/vibechat factory-server token new 2>/dev/null </dev/null
+incus exec "$C" -- sh -c 'systemctl disable --now vibechat-server.service >/dev/null 2>&1 || true' </dev/null
+incus exec "$C" -- sh -c 'install -d -m 755 /etc/factory; touch /etc/factory/factory-server.env; grep -v "^FACTORY_LISTEN=" /etc/factory/factory-server.env > /etc/factory/factory-server.env.tmp || true; echo "FACTORY_LISTEN=127.0.0.1:18120" >> /etc/factory/factory-server.env.tmp; mv /etc/factory/factory-server.env.tmp /etc/factory/factory-server.env' </dev/null
+incus exec "$C" -- runuser -u factory -- env FACTORY_DATA_DIR=/var/lib/factory factory-server token new --label desktop 2>/dev/null </dev/null
 incus exec "$C" -- systemctl enable -q factory-server.service >/dev/null 2>&1 </dev/null || true
 incus exec "$C" -- systemctl restart factory-server.service >/dev/null </dev/null
 for _ in $(seq 1 100); do
@@ -629,9 +632,9 @@ func (w *wizard) tokenApply(ctx context.Context) error {
 	if res.Code != 0 {
 		return fmt.Errorf("exit %d: %s", res.Code, tail(res.Stderr)) // stderr only: stdout may hold the token
 	}
-	tok := strings.TrimSpace(string(res.Stdout))
-	if tok == "" || len(tok) > 256 || strings.ContainsAny(tok, " \n\r\t") {
-		return errors.New("factory-server token new did not print one token")
+	tok, err := ParseTokenOutput(string(res.Stdout))
+	if err != nil {
+		return err
 	}
 	if err := w.h.TokenSet(tok); err != nil {
 		return fmt.Errorf("the host token was not saved in the system keychain: %v", err)
