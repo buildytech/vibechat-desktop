@@ -39,7 +39,7 @@ func TestProvisionE2E(t *testing.T) {
 	nav := make(chan string, 4)
 	m, err := New(Options{
 		DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.1.7", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket",
+		Prefix: "/v1", SessionPath: "/v1/auth/session", TicketParam: "ticket",
 		Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) },
 		Provision: ProvisionOptions{DebURL: os.Getenv("VIBECHAT_E2E_DEB_URL"), SumsURL: os.Getenv("VIBECHAT_E2E_SUMS_URL"), RollbackAfter: rollback},
 	})
@@ -159,7 +159,7 @@ func TestProvisionE2E(t *testing.T) {
 		t.Fatal("the window was not moved to the server")
 	}
 	pu, err := url.Parse(u)
-	if err != nil || pu.Path != "/auth/session" || pu.Query().Get("ticket") == "" {
+	if err != nil || pu.Path != "/v1/auth/session" || pu.Query().Get("ticket") == "" {
 		t.Fatalf("navigate %q", u)
 	}
 	signIn(t, browser(t), u, pu.Scheme+"://"+pu.Host)

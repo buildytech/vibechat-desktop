@@ -22,7 +22,7 @@ engine reaches the server and how it signs in.
 3. `POST /runtime/v1/auth/ticket` with `Authorization: Bearer <host token>`, sent from the app's Go side. The token
    never enters the webview.
 4. A local reverse proxy on `http://127.0.0.1:<L>` (the same port across restarts, so local storage survives). The
-   window opens `/auth/session?ticket=…`, which sets an `HttpOnly`, `SameSite=Strict` session cookie.
+   window opens `/v1/auth/session?ticket=…`, which sets an `HttpOnly`, `SameSite=Strict` session cookie.
 
 ## How the web Studio connects
 

@@ -2,7 +2,7 @@
 // (golang.org/x/crypto/ssh): the app's ed25519 key and the host token live in the OS keychain, the server's host key
 // is pinned on the first connect (trust on first use) and checked strictly afterwards. The Go side buys a one-time
 // ticket with the host token (Bearer, never in the webview) and moves the window to http://127.0.0.1:<L> (a local
-// reverse proxy through the tunnel) at /auth/session?ticket=…; the preview gateway's port is forwarded as the same
+// reverse proxy through the tunnel) at /v1/auth/session?ticket=…; the preview gateway's port is forwarded as the same
 // port on 127.0.0.1 and [::1], so http://<id>.preview.localhost:<port> reaches it.
 //
 // The Studio's GET/PUT/DELETE /v1/desktop/connection (HOST_DESKTOP_ROUTES) are answered here in both modes:
@@ -50,12 +50,15 @@ type Options struct {
 	AppProtocol       int
 	MinServerProtocol int
 	Prefix            string // APIPrefix
-	SessionPath       string // "/auth/session"
+	SessionPath       string // "/v1/auth/session"
 	TicketParam       string // "ticket"
+	// Studio serves the bundled Studio SPA (desktop/studio) on the window's origin for every path outside Prefix:
+	// factory-server is a pure API (Execution Plane) and has no web UI. nil: those paths go through the tunnel.
+	Studio http.Handler
 	// PreviewPortPerProject: the webview does not resolve *.preview.localhost (WKWebView): every preview gets a
 	// local port of its own (previewports.go).
 	PreviewPortPerProject bool
-	// Navigate moves the window ("http://127.0.0.1:L/auth/session?ticket=…", or "/" back to the start screen).
+	// Navigate moves the window ("http://127.0.0.1:L/v1/auth/session?ticket=…", or "/" back to the start screen).
 	// It is called on its own goroutine.
 	Navigate func(url string)
 	Log      func(string)
@@ -436,7 +439,7 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 			return
 		}
 	}
-	origin, port, err := s.serveProxy(next.ProxyPort, m.o.Prefix, m.o.SessionPath, m.serveLocal)
+	origin, port, err := s.serveProxy(next.ProxyPort, m.o.Prefix, m.o.SessionPath, m.serveLocal, m.o.Studio)
 	if err != nil {
 		fail(ProblemPortBusy, err.Error(), false)
 		return
@@ -453,7 +456,7 @@ func (m *Manager) connect(ctx context.Context, in ConnectInput, resume bool) {
 }
 
 // Open moves the window to route of the server's Studio (the native menu's Settings…). Connected: a fresh one-time
-// ticket and /auth/session?ticket=…&next=route on the server's origin, so the session cookie is set by that origin
+// ticket and /v1/auth/session?ticket=…&next=route on the server's origin, so the session cookie is set by that origin
 // whatever page the window shows now (a plain SetURL("/settings") resolved against the app's own origin and left the
 // window on the start screen). Not connected: the start screen, which is the connection settings.
 func (m *Manager) Open(ctx context.Context, route string) {

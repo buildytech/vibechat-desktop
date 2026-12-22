@@ -91,7 +91,7 @@ func TestAdminKeyFlow(t *testing.T) {
 		t.Fatalf("connect: %+v", conn.Problem)
 	}
 	u := r.navigated()
-	origin := u[:strings.Index(u, "/auth/")]
+	origin := u[:strings.Index(u, "/v1/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
 	base := origin + "/v1/desktop/admin-key"

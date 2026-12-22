@@ -16,12 +16,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 WAILS3="${WAILS3:-wails3}"
-VERSION="${VIBECHAT_VERSION:-0.3.2}"
+VERSION="${VIBECHAT_VERSION:-0.3.3}"
 export VIBECHAT_VERSION="$VERSION"
 TAGS="production"
 # The status host.version of the build (internal/appid.Version; unstamped builds report "dev").
 LDFLAGS="-s -w -X github.com/buildytech/vibechat-desktop/internal/appid.Version=$VERSION"
 [ -f desktop/shell/dist/index.html ] || { echo "package: desktop/shell/dist missing (scripts/build-shell.sh)" >&2; exit 1; }
+[ -f desktop/studio/dist/index.html ] || { echo "package: desktop/studio/dist missing (scripts/build-shell.sh)" >&2; exit 1; }
 rm -rf bin dist && mkdir -p bin dist
 # portable <dir> <executable>: bin/<dir>/ with the executable.
 portable() {

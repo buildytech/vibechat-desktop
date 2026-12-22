@@ -65,7 +65,7 @@ func listening(port int) bool {
 
 func originOf(t *testing.T, u string) string {
 	t.Helper()
-	i := strings.Index(u, "/auth/")
+	i := strings.Index(u, "/v1/auth/")
 	if !strings.HasPrefix(u, "http://127.0.0.1:") || i < 0 {
 		t.Fatalf("window URL %q", u)
 	}
@@ -85,7 +85,7 @@ func TestSwitchServers(t *testing.T) {
 	creds := &MemCreds{}
 	nav := make(chan string, 16)
 	m, err := New(Options{DataDir: t.TempDir(), Creds: creds, AppVersion: "0.2.44", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: true,
+		Prefix: "/v1", SessionPath: "/v1/auth/session", TicketParam: "ticket", MultiServerDefault: true,
 		Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) }})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestMenuShowServers(t *testing.T) {
 	a := newFakeHost(t, "token-of-server-a-0123456789")
 	nav := make(chan string, 8)
 	m, err := New(Options{DataDir: t.TempDir(), Creds: &MemCreds{}, AppVersion: "0.2.44", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: true,
+		Prefix: "/v1", SessionPath: "/v1/auth/session", TicketParam: "ticket", MultiServerDefault: true,
 		Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) }})
 	if err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ const (
 	// APIPrefix is the language-neutral FactorY HTTP API prefix.
 	APIPrefix = "/v1"
 	// SessionPath is the interactive session exchange endpoint.
-	SessionPath = "/auth/session"
+	SessionPath = APIPrefix + "/auth/session"
 	// TicketParam is the query parameter carrying a one-time session ticket.
 	TicketParam = "ticket"
 	// NextParam is the optional query parameter on SessionPath naming the path to open after sign-in.

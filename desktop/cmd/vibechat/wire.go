@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/buildytech/vibechat-desktop/desktop/internal/remote"
+	"github.com/buildytech/vibechat-desktop/desktop/studio"
 	"github.com/buildytech/vibechat-desktop/internal/appid"
+	"github.com/buildytech/vibechat-desktop/internal/webapp"
 )
 
 // dataDir is <UserConfigDir>/tw.buildy.vibechat (remote.json, logs); VIBECHAT_DATA_DIR overrides it (tests,
@@ -50,6 +52,7 @@ func newRemote(data string, navigate func(string), saveAs func(string) (string, 
 		// Multi-server mode is on unless the owner turned it off on the start screen (ADR 0023).
 		MultiServerDefault: true,
 		Prefix:             remote.APIPrefix, SessionPath: remote.SessionPath, TicketParam: remote.TicketParam,
+		Studio:   webapp.Handler(studio.Frontend()),
 		Navigate: navigate, SaveAs: saveAs, Confirm: confirm, Log: func(s string) { log.Print(s) }, PreviewPortPerProject: previewPortPerProject(),
 	})
 	if err != nil {

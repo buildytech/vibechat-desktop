@@ -107,7 +107,7 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		time.Sleep(200 * time.Millisecond)
 		_, _ = io.WriteString(w, "data: two\n\n")
 	})
-	mux.Handle("/auth/session", ta.SessionHandler())
+	mux.Handle("/v1/auth/session", ta.SessionHandler())
 	if legacy303 {
 		// A server before 0.1.6: the cookie, then 303 → "/".
 		mux = withLegacySession(mux, ta.SessionHandler())
@@ -117,7 +117,7 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 		_, _ = io.WriteString(w, "<!doctype html><title>server studio</title>")
 	})
 	public := func(r *http.Request) bool {
-		return (r.URL.Path == "/v1/host/hello" && r.Method == http.MethodGet) || r.URL.Path == "/auth/session"
+		return (r.URL.Path == "/v1/host/hello" && r.Method == http.MethodGet) || r.URL.Path == "/v1/auth/session"
 	}
 	srv := httptest.NewServer(ta.middleware("/v1", public, mux))
 	t.Cleanup(srv.Close)
@@ -127,7 +127,7 @@ func fakeServerWithToken(t *testing.T, tok string, minClient, previewPort int, l
 func withLegacySession(mux *http.ServeMux, session http.Handler) *http.ServeMux {
 	out := http.NewServeMux()
 	out.Handle("/", mux)
-	out.HandleFunc("/auth/session", func(w http.ResponseWriter, r *http.Request) {
+	out.HandleFunc("/v1/auth/session", func(w http.ResponseWriter, r *http.Request) {
 		rec := httptest.NewRecorder()
 		session.ServeHTTP(rec, r)
 		if rec.Code != http.StatusOK {
@@ -195,10 +195,11 @@ func newRigWith(t *testing.T, minClient int, legacy303 bool) *rig {
 func (r *rig) manager() *Manager {
 	m, err := New(Options{
 		DataDir: r.data, Creds: r.creds, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket",
+		Prefix: "/v1", SessionPath: "/v1/auth/session", TicketParam: "ticket",
 		Navigate:              func(u string) { r.nav <- u },
 		PreviewPortPerProject: perProject,
 		Log:                   func(s string) { r.t.Log(s) },
+		Studio:                rigStudio,
 	})
 	if err != nil {
 		r.t.Fatal(err)
@@ -270,7 +271,7 @@ func getJSON(t *testing.T, c *http.Client, method, u string, hdr map[string]stri
 }
 
 // TestTicketFlowThroughTheTunnel: Connect over SSH, Bearer → ticket on the Go side, the window's
-// /auth/session?ticket=… through the local proxy sets the server's session cookie, then the Studio, the seam, SSE and
+// /v1/auth/session?ticket=… through the local proxy sets the server's session cookie, then the Studio, the seam, SSE and
 // the desktop routes work through the proxy, and the preview port answers on the same port locally.
 func TestTicketFlowThroughTheTunnel(t *testing.T) {
 	r := newRig(t, 1)
@@ -285,10 +286,10 @@ func TestTicketFlowThroughTheTunnel(t *testing.T) {
 		t.Fatalf("target: %+v", conn.Target)
 	}
 	u := r.navigated()
-	if !strings.HasPrefix(u, "http://127.0.0.1:") || !strings.Contains(u, "/auth/session?ticket=") || strings.Contains(u, testToken) {
+	if !strings.HasPrefix(u, "http://127.0.0.1:") || !strings.Contains(u, "/v1/auth/session?ticket=") || strings.Contains(u, testToken) {
 		t.Fatalf("window URL %q", u)
 	}
-	origin := u[:strings.Index(u, "/auth/")]
+	origin := u[:strings.Index(u, "/v1/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
 	// A second use of the ticket fails (one-time).
@@ -535,7 +536,7 @@ func TestReconnectAfterDrop(t *testing.T) {
 		t.Fatal(c.Problem)
 	}
 	u := r.navigated()
-	origin := u[:strings.Index(u, "/auth/")]
+	origin := u[:strings.Index(u, "/v1/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
 	r.sshd.dropAll()
@@ -595,7 +596,7 @@ func TestLegacySessionRedirect(t *testing.T) {
 		t.Fatal(c.Problem)
 	}
 	u := r.navigated()
-	signIn(t, browser(t), u, u[:strings.Index(u, "/auth/")])
+	signIn(t, browser(t), u, u[:strings.Index(u, "/v1/auth/")])
 }
 
 // TestPreviewPortPerProject: the WKWebView fallback. The project list's preview URL becomes http://127.0.0.1:<P>;
@@ -609,7 +610,7 @@ func TestPreviewPortPerProject(t *testing.T) {
 		t.Fatal(c.Problem)
 	}
 	u := r.navigated()
-	origin := u[:strings.Index(u, "/auth/")]
+	origin := u[:strings.Index(u, "/v1/auth/")]
 	c := browser(t)
 	signIn(t, c, u, origin)
 	res, err := c.Get(origin + "/v1/projects")
@@ -704,13 +705,13 @@ func TestOpenSettingsRoute(t *testing.T) {
 			t.Fatal(c.Problem)
 		}
 		u := r.navigated()
-		origin := u[:strings.Index(u, "/auth/")]
+		origin := u[:strings.Index(u, "/v1/auth/")]
 		c := browser(t)
 		signIn(t, c, u, origin)
 		for route, want := range map[string]string{"/settings": `content="0;url=/settings"`, "//evil.example": `content="0;url=/"`} {
 			r.m.Open(ctx, route)
 			u = r.navigated()
-			if !strings.HasPrefix(u, origin+"/auth/session?") || strings.Contains(u, testToken) {
+			if !strings.HasPrefix(u, origin+"/v1/auth/session?") || strings.Contains(u, testToken) {
 				t.Fatalf("legacy=%v open %s: %q", legacy, route, u)
 			}
 			res, err := c.Get(u)

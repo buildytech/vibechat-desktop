@@ -16,7 +16,7 @@ import (
 func newTestManager(t *testing.T, dir string, creds Creds, multi bool) *Manager {
 	t.Helper()
 	m, err := New(Options{DataDir: dir, Creds: creds, AppVersion: "0.2.44", AppProtocol: 1, MinServerProtocol: 1,
-		Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket", MultiServerDefault: multi, Log: func(s string) { t.Log(s) }})
+		Prefix: "/v1", SessionPath: "/v1/auth/session", TicketParam: "ticket", MultiServerDefault: multi, Log: func(s string) { t.Log(s) }})
 	if err != nil {
 		t.Fatal(err)
 	}

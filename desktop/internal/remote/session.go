@@ -284,9 +284,10 @@ func (s *session) ticket(ctx context.Context, prefix, token string) (string, err
 // errPortBusy: a local port the connection needs is taken.
 var errPortBusy = errors.New("local port busy")
 
-// serveProxy starts the window's origin http://127.0.0.1:<port> (port 0 = any): the server's Studio and seam through
-// the tunnel, with local answers for the paths in local (the desktop connection routes).
-func (s *session) serveProxy(port int, prefix, sessionPath string, local func(w http.ResponseWriter, r *http.Request) bool) (string, int, error) {
+// serveProxy starts the window's origin http://127.0.0.1:<port> (port 0 = any): the API seam (prefix) through the
+// tunnel, local answers for the paths in local (the desktop connection routes), and the bundled Studio (studio) for
+// every other path.
+func (s *session) serveProxy(port int, prefix, sessionPath string, local func(w http.ResponseWriter, r *http.Request) bool, studio http.Handler) (string, int, error) {
 	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil && port != 0 {
 		ln, err = net.Listen("tcp", "127.0.0.1:0")
@@ -348,6 +349,11 @@ func (s *session) serveProxy(port int, prefix, sessionPath string, local func(w 
 				return
 			}
 			if local(w, r) {
+				return
+			}
+			// Only the API seam goes through the tunnel; the bundled Studio answers everything else locally.
+			if studio != nil && r.URL.Path != prefix && !strings.HasPrefix(r.URL.Path, prefix+"/") {
+				studio.ServeHTTP(w, r)
 				return
 			}
 			rp.ServeHTTP(w, r)

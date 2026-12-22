@@ -45,7 +45,7 @@ func TestE2E(t *testing.T) {
 	newM := func() *Manager {
 		m, err := New(Options{
 			DataDir: data, Creds: creds, AppVersion: "0.1.5", AppProtocol: 1, MinServerProtocol: 1,
-			Prefix: "/v1", SessionPath: "/auth/session", TicketParam: "ticket",
+			Prefix: "/v1", SessionPath: "/v1/auth/session", TicketParam: "ticket",
 			Navigate: func(u string) { nav <- u }, Log: func(s string) { t.Log(s) },
 		})
 		if err != nil {
@@ -76,7 +76,7 @@ func TestE2E(t *testing.T) {
 		t.Fatalf("pinned %s, the server's ed25519 key is %s", c.Target.HostKeyFingerprint, wantFP)
 	}
 	u := wait()
-	origin := u[:strings.Index(u, "/auth/")]
+	origin := u[:strings.Index(u, "/v1/auth/")]
 	b := browser(t)
 	signIn(t, b, u, origin)
 	if code, body := getJSON(t, b, "GET", origin+"/v1/host/capabilities", nil); code != 200 || body["seam"] != "1" {

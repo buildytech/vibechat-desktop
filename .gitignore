@@ -8,3 +8,5 @@
 /vendor-bridge/
 /build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 /.bridge-cache/
+/desktop/studio/dist/*
+!/desktop/studio/dist/.gitkeep
