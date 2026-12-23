@@ -3,6 +3,7 @@
 Release notes live in [`docs/releases`](docs/releases), one file per version; the GitHub release text is
 taken from them. Newest first.
 
+- [0.3.4](docs/releases/v0.3.4.md): `third_party/studio` updated to `b9fde0a` (restored Workspaces and Studio layouts, Verify panel toolbar, reworded chat starters, setup null-safety); no Go desktop changes.
 - [0.3.3](docs/releases/v0.3.3.md): Fixes sign-in after connecting to `factory-server`: the window exchanges its ticket at `/v1/auth/session` (was `/auth/session`, answered `missing bearer token`), and the app serves the bundled Studio at `/` itself, forwarding only `/v1/*` through the SSH tunnel.
 - [0.3.2](docs/releases/v0.3.2.md): The SSH server upgrade restarts `factory-server` after issuing the host token and waits for `/v1/host/hello`, fixing `401` on the first connect; stale connection error banners are hidden while an upgrade runs; `third_party/studio` updated to `188c3967`.
 - [0.3.1](docs/releases/v0.3.1.md): Legacy `vibechat-server` detection on port `18120` (`/runtime/v1/host/hello` probe), in-place SSH server upgrade directly from the start window (`/v1/desktop/upgrade`, stops legacy `vibechat-server.service`, installs latest `buildytech/factory` release, refreshes host token), and `third_party/studio` updated to `800a8a7a`.
